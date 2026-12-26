@@ -1,3 +1,99 @@
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
+index 160c917..e97060c 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
+@@ -25,6 +25,7 @@ public class CommentsController extends BasePlayerController {
+     private String mLiveChatKey;
+     private String mCommentsKey;
+     private String mTitle;
++    private String mVideoId;
+     private Pair<String, Backup> mBackup;
+ 
+     public CommentsController() {
+@@ -41,6 +42,7 @@ public class CommentsController extends BasePlayerController {
+         mLiveChatKey = metadata != null && metadata.getLiveChatKey() != null ? metadata.getLiveChatKey() : null;
+         mCommentsKey = metadata != null && metadata.getCommentsKey() != null ? metadata.getCommentsKey() : null;
+         mTitle = metadata != null ? metadata.getTitle() : null;
++        mVideoId = metadata != null ? metadata.getVideoId() : null;
+         if (mBackup != null && !Helpers.equals(mBackup.first, mCommentsKey)) {
+             mBackup = null;
+         }
+@@ -56,6 +58,8 @@ public class CommentsController extends BasePlayerController {
+         }
+ 
+         final String backupKey = mCommentsKey;
++        final String videoId = mVideoId != null ? mVideoId :
++                getPlayer() != null && getPlayer().getVideo() != null ? getPlayer().getVideo().videoId : null;
+ 
+         if (getPlayer() != null) {
+             getPlayer().showControls(false);
+@@ -85,11 +89,11 @@ public class CommentsController extends BasePlayerController {
+ 
+             @Override
+             public void onCommentClicked(CommentItem commentItem) {
+-                if (commentItem.isEmpty()) {
++                if (commentItem.isEmpty() && !isReplyEnabled()) {
+                     return;
+                 }
+ 
+-                CommentsReceiver nestedReceiver = new AbstractCommentsReceiver(getContext()) {
++                AbstractCommentsReceiver nestedReceiver = new AbstractCommentsReceiver(getContext()) {
+                     @Override
+                     public void onLoadMore(CommentGroup commentGroup) {
+                         loadComments(this, commentGroup.getNextCommentsKey());
+@@ -106,6 +110,8 @@ public class CommentsController extends BasePlayerController {
+                     }
+                 };
+ 
++                nestedReceiver.setReplyTarget(videoId, commentItem);
++
+                 showDialog(nestedReceiver, title);
+             }
+ 
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/AbstractCommentsReceiver.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/AbstractCommentsReceiver.java
+index 965990b..e504288 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/AbstractCommentsReceiver.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/AbstractCommentsReceiver.java
+@@ -8,6 +8,9 @@ import com.liskovsoft.smartyoutubetv2.common.R;
+ public abstract class AbstractCommentsReceiver implements CommentsReceiver {
+     private final Context mContext;
+     private Callback mCallback;
++    private boolean mIsReplyEnabled;
++    private String mVideoId;
++    private CommentItem mParentComment;
+ 
+     public AbstractCommentsReceiver(Context context) {
+         mContext = context.getApplicationContext(); // Mem leak fix (holds PlaybackActivity)
+@@ -59,6 +62,29 @@ public abstract class AbstractCommentsReceiver implements CommentsReceiver {
+         setCallback(null); // Mem leak fix (holds AppDialogActivity)
+     }
+ 
++    /** The UI is able to write replies, so comments without replies should be opened too */
++    public void setReplyEnabled(boolean enabled) {
++        mIsReplyEnabled = enabled;
++    }
++
++    public boolean isReplyEnabled() {
++        return mIsReplyEnabled;
++    }
++
++    /** Set on the replies page only */
++    public void setReplyTarget(String videoId, CommentItem parentComment) {
++        mVideoId = videoId;
++        mParentComment = parentComment;
++    }
++
++    public String getVideoId() {
++        return mVideoId;
++    }
++
++    public CommentItem getParentComment() {
++        return mParentComment;
++    }
++
+     @Override
+     public String getLoadingMessage() {
+         if (mContext == null) {
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java
 index 7cf23d1..1cc56de 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java
@@ -123,10 +219,10 @@ index 29cb963..a24f163 100644
  
 diff --git a/smarttubetouch/build.gradle b/smarttubetouch/build.gradle
 new file mode 100644
-index 0000000..ec1706b
+index 0000000..efca8a3
 --- /dev/null
 +++ b/smarttubetouch/build.gradle
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,145 @@
 +apply from: gradle.ext.sharedModulesConstants
 +apply plugin: 'com.android.application'
 +
@@ -261,6 +357,10 @@ index 0000000..ec1706b
 +    implementation project(':youtubeapi')
 +    implementation project(':chatkit')
 +    implementation project(':doubletapplayerview')
++
++    // Comment replies. Same versions as in the 'youtubeapi' module.
++    implementation 'com.squareup.retrofit2:retrofit:' + retrofitVersion
++    implementation 'com.google.code.gson:gson:' + gsonVersion
 +
 +    implementation 'io.reactivex.rxjava2:rxandroid:' + rxAndroidVersion
 +    implementation 'io.reactivex.rxjava2:rxjava:' + rxJavaVersion
@@ -2662,12 +2762,404 @@ index 0000000..37422ab
 +        mPresenter.onViewDestroyed();
 +    }
 +}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/PostedReply.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/PostedReply.java
+new file mode 100644
+index 0000000..c08fac5
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/PostedReply.java
+@@ -0,0 +1,178 @@
++package com.liskovsoft.smartyoutubetv2.touch.comments;
++
++import com.google.gson.JsonArray;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
++
++import java.util.Map;
++
++/** YouTube's answer to a new reply */
++final class PostedReply implements CommentItem {
++    private static final String SUCCEEDED = "STATUS_SUCCEEDED";
++    private final String mId;
++    private final String mMessage;
++    private final String mAuthorName;
++    private final String mAuthorPhoto;
++    private final String mPublishedDate;
++
++    private PostedReply(JsonObject renderer, String typedText) {
++        String message = getText(renderer.get("contentText"));
++        mId = getString(renderer.get("commentId"));
++        mMessage = message != null ? message : typedText;
++        mAuthorName = getText(renderer.get("authorText"));
++        mPublishedDate = getText(renderer.get("publishedTimeText"));
++
++        JsonElement photo = find(renderer.get("authorThumbnail"), "url");
++        mAuthorPhoto = getString(photo);
++    }
++
++    /**
++     * @return null if YouTube has accepted the reply but hasn't described it
++     * @throws ReplyException if the reply is refused
++     */
++    static PostedReply parse(JsonObject answer, String typedText) throws ReplyException {
++        JsonElement result = find(answer, "actionResult");
++        String status = result instanceof JsonObject ? getString(((JsonObject) result).get("status")) : null;
++
++        if (status != null && !SUCCEEDED.equals(status)) {
++            String reason = getText(((JsonObject) result).get("feedbackText"));
++            throw new ReplyException(reason != null ? reason : status);
++        }
++
++        JsonObject renderer = findComment(answer);
++
++        if (renderer != null) {
++            return new PostedReply(renderer, typedText);
++        }
++
++        if (status == null) {
++            throw new ReplyException(null); // unknown answer
++        }
++
++        return null;
++    }
++
++    /** The answer has also empty 'commentRenderer' placeholders */
++    private static JsonObject findComment(JsonElement node) {
++        if (node instanceof JsonObject) {
++            JsonElement renderer = ((JsonObject) node).get("commentRenderer");
++            if (renderer instanceof JsonObject && getString(((JsonObject) renderer).get("commentId")) != null) {
++                return (JsonObject) renderer;
++            }
++            for (Map.Entry<String, JsonElement> entry : ((JsonObject) node).entrySet()) {
++                JsonObject result = findComment(entry.getValue());
++                if (result != null) {
++                    return result;
++                }
++            }
++        } else if (node instanceof JsonArray) {
++            for (JsonElement item : (JsonArray) node) {
++                JsonObject result = findComment(item);
++                if (result != null) {
++                    return result;
++                }
++            }
++        }
++        return null;
++    }
++
++    private static JsonElement find(JsonElement node, String name) {
++        if (node instanceof JsonObject) {
++            if (((JsonObject) node).has(name)) {
++                return ((JsonObject) node).get(name);
++            }
++            for (Map.Entry<String, JsonElement> entry : ((JsonObject) node).entrySet()) {
++                JsonElement result = find(entry.getValue(), name);
++                if (result != null) {
++                    return result;
++                }
++            }
++        } else if (node instanceof JsonArray) {
++            for (JsonElement item : (JsonArray) node) {
++                JsonElement result = find(item, name);
++                if (result != null) {
++                    return result;
++                }
++            }
++        }
++        return null;
++    }
++
++    private static String getString(JsonElement element) {
++        return element != null && element.isJsonPrimitive() ? element.getAsString() : null;
++    }
++
++    /** {simpleText} or {runs: [{text}]} */
++    private static String getText(JsonElement element) {
++        if (!(element instanceof JsonObject)) {
++            return null;
++        }
++
++        String simple = getString(((JsonObject) element).get("simpleText"));
++        JsonElement runs = ((JsonObject) element).get("runs");
++
++        if (simple != null || !(runs instanceof JsonArray)) {
++            return simple;
++        }
++
++        StringBuilder result = new StringBuilder();
++        for (JsonElement run : (JsonArray) runs) {
++            String text = run instanceof JsonObject ? getString(((JsonObject) run).get("text")) : null;
++            if (text != null) {
++                result.append(text);
++            }
++        }
++        return result.length() > 0 ? result.toString() : null;
++    }
++
++    @Override
++    public String getId() {
++        return mId;
++    }
++
++    @Override
++    public String getMessage() {
++        return mMessage;
++    }
++
++    @Override
++    public String getAuthorName() {
++        return mAuthorName;
++    }
++
++    @Override
++    public String getAuthorPhoto() {
++        return mAuthorPhoto;
++    }
++
++    @Override
++    public String getPublishedDate() {
++        return mPublishedDate;
++    }
++
++    @Override
++    public String getNestedCommentsKey() {
++        return null;
++    }
++
++    @Override
++    public boolean isLiked() {
++        return false;
++    }
++
++    @Override
++    public String getLikeCount() {
++        return null;
++    }
++
++    @Override
++    public String getReplyCount() {
++        return null;
++    }
++
++    @Override
++    public boolean isEmpty() {
++        return true;
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyApi.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyApi.java
+new file mode 100644
+index 0000000..b27ab5a
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyApi.java
+@@ -0,0 +1,16 @@
++package com.liskovsoft.smartyoutubetv2.touch.comments;
++
++import com.google.gson.JsonObject;
++import com.liskovsoft.googlecommon.common.converters.gson.WithGson;
++
++import retrofit2.Call;
++import retrofit2.http.Body;
++import retrofit2.http.Headers;
++import retrofit2.http.POST;
++
++@WithGson
++public interface ReplyApi {
++    @Headers("Content-Type: application/json")
++    @POST("https://www.youtube.com/youtubei/v1/comment/create_comment_reply")
++    Call<JsonObject> createReply(@Body String query);
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyException.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyException.java
+new file mode 100644
+index 0000000..cc72fb2
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyException.java
+@@ -0,0 +1,8 @@
++package com.liskovsoft.smartyoutubetv2.touch.comments;
++
++/** Has a message only if it's known that the reply isn't posted */
++public class ReplyException extends Exception {
++    ReplyException(String message) {
++        super(message);
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyParams.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyParams.java
+new file mode 100644
+index 0000000..e4b654d
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplyParams.java
+@@ -0,0 +1,65 @@
++package com.liskovsoft.smartyoutubetv2.touch.comments;
++
++import java.io.ByteArrayOutputStream;
++import java.io.UnsupportedEncodingException;
++import java.net.URLEncoder;
++
++/**
++ * The address of a reply, as YouTube expects it: protobuf {2: videoId, 4: parent comment id, 5: {1: 0}, 10: 7},
++ * base64, url encoded.<br/>
++ * The TV comments don't contain it, so it's built here.<br/>
++ * The layout is taken from https://github.com/aleixrodriala/MediaServiceCore/commit/c23849d (MIT)
++ */
++final class ReplyParams {
++    private static final String BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++    private ReplyParams() {
++    }
++
++    static String create(String videoId, String commentId) {
++        // "parentId.replyId": YouTube has one level of replies only
++        int dot = commentId.indexOf('.');
++        String parentId = dot > 0 ? commentId.substring(0, dot) : commentId;
++
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        try {
++            writeString(out, 2, videoId);
++            writeString(out, 4, parentId);
++            out.write(5 << 3 | 2);
++            out.write(2);
++            out.write(1 << 3);
++            out.write(0);
++            out.write(10 << 3);
++            out.write(7);
++            return URLEncoder.encode(base64(out.toByteArray()), "UTF-8");
++        } catch (UnsupportedEncodingException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++
++    private static void writeString(ByteArrayOutputStream out, int field, String value) throws UnsupportedEncodingException {
++        byte[] bytes = value.getBytes("UTF-8");
++        out.write(field << 3 | 2);
++        int size = bytes.length;
++        while (size > 0x7F) {
++            out.write(size & 0x7F | 0x80);
++            size >>>= 7;
++        }
++        out.write(size);
++        out.write(bytes, 0, bytes.length);
++    }
++
++    /** java.util.Base64 needs Android 8 */
++    private static String base64(byte[] data) {
++        StringBuilder result = new StringBuilder();
++        for (int i = 0; i < data.length; i += 3) {
++            int left = data.length - i;
++            int bits = (data[i] & 0xFF) << 16 | (left > 1 ? (data[i + 1] & 0xFF) << 8 : 0) | (left > 2 ? data[i + 2] & 0xFF : 0);
++            result.append(BASE64.charAt(bits >> 18));
++            result.append(BASE64.charAt(bits >> 12 & 0x3F));
++            result.append(left > 1 ? BASE64.charAt(bits >> 6 & 0x3F) : '=');
++            result.append(left > 2 ? BASE64.charAt(bits & 0x3F) : '=');
++        }
++        return result.toString();
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplySender.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplySender.java
+new file mode 100644
+index 0000000..59a6d85
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/comments/ReplySender.java
+@@ -0,0 +1,95 @@
++package com.liskovsoft.smartyoutubetv2.touch.comments;
++
++import com.google.gson.Gson;
++import com.google.gson.JsonObject;
++import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
++import com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper;
++import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
++import com.liskovsoft.sharedutils.rx.RxHelper;
++import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
++import com.liskovsoft.youtubeapi.service.YouTubeSignInService;
++
++import java.io.IOException;
++import java.net.ConnectException;
++import java.net.UnknownHostException;
++
++/** Posts a reply as the account that's selected in the app */
++public final class ReplySender {
++    private static final String ERROR_PREFIX = "ErrorResponse: ";
++
++    public interface Callback {
++        /** @param reply null if YouTube hasn't returned it */
++        void onPosted(CommentItem reply);
++        /** @param reason null if it's unknown whether the reply is posted */
++        void onFailed(String reason);
++    }
++
++    private ReplySender() {
++    }
++
++    public static boolean isSignedIn() {
++        return YouTubeSignInService.instance().isSigned();
++    }
++
++    /** One attempt only: a repeated request could post the reply twice */
++    public static void send(String videoId, String commentId, String text, Callback callback) {
++        final CommentItem[] posted = new CommentItem[1];
++        final String[] reason = new String[1];
++        final boolean[] isPosted = new boolean[1];
++
++        RxHelper.runAsyncUser(() -> {
++            try {
++                posted[0] = send(videoId, commentId, text);
++                isPosted[0] = true;
++            } catch (Exception e) {
++                reason[0] = getReason(e);
++            }
++        }, () -> {
++            if (isPosted[0]) {
++                callback.onPosted(posted[0]);
++            } else {
++                callback.onFailed(reason[0]);
++            }
++        });
++    }
++
++    private static CommentItem send(String videoId, String commentId, String text) throws ReplyException {
++        YouTubeSignInService.instance().checkAuth(); // the header may be missing or expired
++
++        String authorization = RetrofitOkHttpHelper.getAuthHeaders().get("Authorization");
++        if (authorization == null || authorization.isEmpty()) {
++            throw new ReplyException("not signed in");
++        }
++
++        String data = "\"createReplyParams\":\"" + ReplyParams.create(videoId, commentId) + "\"," +
++                "\"commentText\":" + new Gson().toJson(text);
++
++        JsonObject answer = RetrofitHelper.getWithErrors(
++                RetrofitHelper.create(ReplyApi.class).createReply(PostDataHelper.createQueryTV(data)));
++
++        if (answer == null) {
++            throw new ReplyException(null);
++        }
++
++        return PostedReply.parse(answer, text);
++    }
++
++    private static String getReason(Exception error) {
++        if (error instanceof ReplyException) {
++            return error.getMessage();
++        }
++
++        Throwable cause = error.getCause();
++
++        if (cause instanceof UnknownHostException || cause instanceof ConnectException) {
++            return "no connection"; // nothing is sent
++        }
++
++        if (cause instanceof IOException || error.getMessage() == null) {
++            return null; // the connection is lost in the process
++        }
++
++        String message = error.getMessage();
++        return message.startsWith(ERROR_PREFIX) ? message.substring(ERROR_PREFIX.length()) : message;
++    }
++}
 diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/DialogPage.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/DialogPage.java
 new file mode 100644
-index 0000000..180ef9c
+index 0000000..fc5f07a
 --- /dev/null
 +++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/DialogPage.java
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,514 @@
 +package com.liskovsoft.smartyoutubetv2.touch.dialogs;
 +
 +import android.content.Context;
@@ -2687,6 +3179,7 @@ index 0000000..180ef9c
 +import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
 +import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 +import com.liskovsoft.sharedutils.helpers.MessageHelpers;
++import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.AbstractCommentsReceiver;
 +import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 +import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver;
 +import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
@@ -2697,7 +3190,9 @@ index 0000000..180ef9c
 +import com.stfalcon.chatkit.messages.MessagesListAdapter;
 +
 +import java.util.ArrayList;
++import java.util.HashMap;
 +import java.util.List;
++import java.util.Map;
 +import java.util.WeakHashMap;
 +
 +/** One level of the dialog. The previous levels stay alive, so BACK returns to the same place. */
@@ -2973,6 +3468,7 @@ index 0000000..180ef9c
 +
 +    private abstract static class MessagesPage extends DialogPage {
 +        MessagesListAdapter<ChatItemMessage> adapter;
++        View root;
 +
 +        MessagesPage(TouchDialogFragment owner, CharSequence title) {
 +            super(owner, title);
@@ -2989,6 +3485,7 @@ index 0000000..180ef9c
 +            MessagesList list = view.findViewById(R.id.touch_messages);
 +            adapter = new MessagesListAdapter<>(getClass().getSimpleName(), (ImageView imageView, String url, Object payload) ->
 +                    Glide.with(context.getApplicationContext()).load(url).circleCrop().into(imageView));
++            root = view;
 +            onAdapter();
 +            list.setAdapter(adapter);
 +            start(context);
@@ -3021,14 +3518,75 @@ index 0000000..180ef9c
 +        private static class SavedComments implements CommentsReceiver.Backup {
 +            List<ChatItemMessage> messages;
 +            CommentGroup group;
++            Map<String, CommentItem> split;
 +        }
 +
++        /** Long comments are shown in parts and the parts have their own ids */
++        private Map<String, CommentItem> mSplit = new HashMap<>();
 +        private final CommentsReceiver mReceiver;
 +        private CommentGroup mGroup;
++        private ReplyBar mReplyBar;
 +
 +        Comments(TouchDialogFragment owner, CharSequence title, CommentsReceiver receiver) {
 +            super(owner, title);
 +            mReceiver = receiver;
++        }
++
++        private CommentItem getOriginal(ChatItemMessage message) {
++            CommentItem original = mSplit.get(message.getId());
++            return original != null ? original : message.getCommentItem();
++        }
++
++        private void initReplies(Context context) {
++            if (!(mReceiver instanceof AbstractCommentsReceiver)) {
++                return;
++            }
++
++            AbstractCommentsReceiver receiver = (AbstractCommentsReceiver) mReceiver;
++            CommentItem parent = receiver.getParentComment();
++
++            if (parent == null) { // the main page
++                receiver.setReplyEnabled(true);
++                root.findViewById(R.id.touch_messages_hint).setVisibility(View.VISIBLE);
++            } else if (receiver.getVideoId() != null && parent.getId() != null) {
++                mReplyBar = new ReplyBar(root.findViewById(R.id.touch_reply_bar), receiver.getVideoId(), parent, reply -> {
++                    addComment(context, reply);
++                    adapter.scrollToBottom();
++                });
++            }
++        }
++
++        private void addComment(Context context, CommentItem comment) {
++            if (ChatItemMessage.shouldSplit(comment)) {
++                for (ChatItemMessage part : ChatItemMessage.fromSplit(context, comment)) {
++                    mSplit.put(part.getId(), comment);
++                    adapter.addToStart(part, false);
++                }
++            } else {
++                adapter.addToStart(ChatItemMessage.from(context, comment), false);
++            }
++        }
++
++        private void onClicked(ChatItemMessage message) {
++            CommentItem comment = getOriginal(message);
++
++            if (mReplyBar != null) {
++                mReplyBar.mention(comment);
++            } else {
++                mReceiver.onCommentClicked(comment);
++            }
++        }
++
++        private void onLongClicked(ChatItemMessage message) {
++            CommentItem comment = message.getCommentItem();
++
++            if (comment.getNestedCommentsKey() != null) { // no key: just posted
++                mReceiver.onCommentLongClicked(comment);
++            }
++        }
++
++        private void showEmpty(Context context) {
++            adapter.setLoadingMessage(mReplyBar != null ? context.getString(R.string.touch_reply_none) : mReceiver.getErrorMessage());
 +        }
 +
 +        @Override
@@ -3037,8 +3595,8 @@ index 0000000..180ef9c
 +                return;
 +            }
 +            adapter.setLoadMoreListener((page, total) -> mReceiver.onLoadMore(mGroup));
-+            adapter.setOnMessageViewClickListener((v, message) -> mReceiver.onCommentClicked(message.getCommentItem()));
-+            adapter.setOnMessageViewLongClickListener((v, message) -> mReceiver.onCommentLongClicked(message.getCommentItem()));
++            adapter.setOnMessageViewClickListener((v, message) -> onClicked(message));
++            adapter.setOnMessageViewLongClickListener((v, message) -> onLongClicked(message));
 +        }
 +
 +        @Override
@@ -3047,6 +3605,8 @@ index 0000000..180ef9c
 +                return;
 +            }
 +
++            initReplies(context);
++
 +            adapter.enableStackFromEnd(true);
 +            adapter.setLoadingMessage(mReceiver.getLoadingMessage());
 +
@@ -3054,22 +3614,18 @@ index 0000000..180ef9c
 +                @Override
 +                public void onCommentGroup(CommentGroup group) {
 +                    if (group == null || group.getComments() == null) {
-+                        adapter.setLoadingMessage(mReceiver.getErrorMessage());
++                        showEmpty(context);
 +                        return;
 +                    }
 +
 +                    for (CommentItem comment : group.getComments()) {
-+                        if (ChatItemMessage.shouldSplit(comment)) {
-+                            for (ChatItemMessage part : ChatItemMessage.fromSplit(context, comment)) {
-+                                adapter.addToStart(part, false);
-+                            }
-+                        } else {
-+                            adapter.addToStart(ChatItemMessage.from(context, comment), false);
++                        if (mReplyBar == null || !mReplyBar.isPosted(comment)) { // already on the screen
++                            addComment(context, comment);
 +                        }
 +                    }
 +
 +                    if (adapter.getMessagesCount() == 0) {
-+                        adapter.setLoadingMessage(mReceiver.getErrorMessage());
++                        showEmpty(context);
 +                    }
 +
 +                    if (mGroup == null || mGroup.getNextCommentsKey() == null) {
@@ -3088,6 +3644,7 @@ index 0000000..180ef9c
 +                public void onBackup(CommentsReceiver.Backup backup) {
 +                    if (backup instanceof SavedComments) {
 +                        mGroup = ((SavedComments) backup).group;
++                        mSplit = ((SavedComments) backup).split;
 +                        adapter.addToEnd(((SavedComments) backup).messages, false);
 +                    }
 +                }
@@ -3103,10 +3660,15 @@ index 0000000..180ef9c
 +
 +        @Override
 +        void onDestroy() {
++            if (mReplyBar != null) {
++                mReplyBar.onDestroy();
++            }
++
 +            if (mReceiver != null && adapter != null && adapter.getMessagesCount() > 0) {
 +                SavedComments backup = new SavedComments();
 +                backup.messages = adapter.getMessages();
 +                backup.group = mGroup;
++                backup.split = mSplit;
 +                mReceiver.onFinish(backup);
 +            }
 +        }
@@ -3152,6 +3714,186 @@ index 0000000..6babd7b
 +        int available = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED ?
 +                Integer.MAX_VALUE >> 2 : MeasureSpec.getSize(heightMeasureSpec);
 +        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Math.min(available, mMaxHeight), MeasureSpec.AT_MOST));
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/ReplyBar.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/ReplyBar.java
+new file mode 100644
+index 0000000..38c19f3
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/ReplyBar.java
+@@ -0,0 +1,174 @@
++package com.liskovsoft.smartyoutubetv2.touch.dialogs;
++
++import android.content.Context;
++import android.text.Editable;
++import android.text.TextWatcher;
++import android.view.View;
++import android.view.inputmethod.InputMethodManager;
++import android.widget.EditText;
++
++import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
++import com.liskovsoft.sharedutils.helpers.MessageHelpers;
++import com.liskovsoft.smartyoutubetv2.touch.comments.ReplySender;
++import com.liskovsoft.smartyoutubetv2.tv.R;
++
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++
++/** The field below the replies. Nothing is posted until Send is pressed. */
++class ReplyBar {
++    interface OnPosted {
++        void onPosted(CommentItem reply);
++    }
++
++    /** Unsent texts by comment, so leaving the page or a failure doesn't lose them */
++    private static final Map<String, String> sDrafts = new HashMap<>();
++    /** Being sent right now, possibly by a page that's closed already */
++    private static final Set<String> sSending = new HashSet<>();
++
++    private final Context mContext;
++    private final EditText mField;
++    private final View mSend;
++    private final String mVideoId;
++    private final String mCommentId;
++    private final OnPosted mOnPosted;
++    private final Set<String> mPostedIds = new HashSet<>();
++    private boolean mIsDestroyed;
++
++    ReplyBar(View bar, String videoId, CommentItem parent, OnPosted onPosted) {
++        mContext = bar.getContext().getApplicationContext();
++        mField = bar.findViewById(R.id.touch_reply_field);
++        mSend = bar.findViewById(R.id.touch_reply_send);
++        mVideoId = videoId;
++        mCommentId = parent.getId();
++        mOnPosted = onPosted;
++
++        bar.setVisibility(View.VISIBLE);
++
++        if (!ReplySender.isSignedIn()) {
++            mField.setHint(R.string.touch_reply_sign_in);
++            mField.setEnabled(false);
++            mSend.setVisibility(View.GONE);
++            return;
++        }
++
++        mField.setHint(mContext.getString(R.string.touch_reply_hint, parent.getAuthorName() != null ? parent.getAuthorName() : ""));
++        mField.setText(sDrafts.get(mCommentId));
++        mField.setSelection(mField.length());
++        mField.addTextChangedListener(new TextWatcher() {
++            @Override
++            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
++            }
++
++            @Override
++            public void onTextChanged(CharSequence s, int start, int before, int count) {
++            }
++
++            @Override
++            public void afterTextChanged(Editable s) {
++                sDrafts.put(mCommentId, s.toString());
++                update();
++            }
++        });
++        mSend.setOnClickListener(v -> send());
++        update();
++    }
++
++    private String getText() {
++        return mField.getText().toString().trim();
++    }
++
++    private void update() {
++        boolean isSending = sSending.contains(mCommentId);
++        boolean canSend = !isSending && !getText().isEmpty();
++        mField.setEnabled(!isSending);
++        mSend.setEnabled(canSend);
++        mSend.setAlpha(canSend ? 1f : 0.4f);
++    }
++
++    /** Answer to the reply. YouTube has no deeper levels, so the author is mentioned instead. */
++    void mention(CommentItem reply) {
++        if (!mField.isEnabled()) {
++            return;
++        }
++
++        String name = reply.getAuthorName();
++
++        if (name != null && name.startsWith("@") && !mField.getText().toString().contains(name + " ")) {
++            mField.getText().insert(0, name + " ");
++            mField.setSelection(mField.length());
++        }
++
++        mField.requestFocus();
++        InputMethodManager keyboard = getKeyboard();
++        if (keyboard != null) {
++            keyboard.showSoftInput(mField, 0);
++        }
++    }
++
++    private void send() {
++        String text = getText();
++
++        if (text.isEmpty() || !sSending.add(mCommentId)) {
++            return;
++        }
++
++        update();
++
++        ReplySender.send(mVideoId, mCommentId, text, new ReplySender.Callback() {
++            @Override
++            public void onPosted(CommentItem reply) {
++                sSending.remove(mCommentId);
++                sDrafts.remove(mCommentId);
++                MessageHelpers.showMessage(mContext, R.string.touch_reply_sent);
++
++                if (mIsDestroyed) {
++                    return;
++                }
++
++                mField.setText("");
++                update();
++                hideKeyboard();
++
++                if (reply != null) {
++                    mPostedIds.add(reply.getId());
++                    mOnPosted.onPosted(reply);
++                }
++            }
++
++            @Override
++            public void onFailed(String reason) {
++                sSending.remove(mCommentId);
++                MessageHelpers.showLongMessage(mContext, reason != null ?
++                        mContext.getString(R.string.touch_reply_failed, reason) : mContext.getString(R.string.touch_reply_unsure));
++
++                if (!mIsDestroyed) {
++                    update();
++                }
++            }
++        });
++    }
++
++    /** The next pages may contain the reply that's added by hand */
++    boolean isPosted(CommentItem comment) {
++        return comment != null && mPostedIds.contains(comment.getId());
++    }
++
++    private InputMethodManager getKeyboard() {
++        return (InputMethodManager) mContext.getSystemService(Context.INPUT_METHOD_SERVICE);
++    }
++
++    private void hideKeyboard() {
++        InputMethodManager keyboard = getKeyboard();
++        if (keyboard != null) {
++            keyboard.hideSoftInputFromWindow(mField.getWindowToken(), 0);
++        }
++    }
++
++    void onDestroy() {
++        mIsDestroyed = true;
++        hideKeyboard();
 +    }
 +}
 diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/TouchDialogActivity.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/TouchDialogActivity.java
@@ -3255,13 +3997,14 @@ index 0000000..2a24d25
 +}
 diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/TouchDialogFragment.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/TouchDialogFragment.java
 new file mode 100644
-index 0000000..a8868ad
+index 0000000..80cdae5
 --- /dev/null
 +++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/dialogs/TouchDialogFragment.java
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,305 @@
 +package com.liskovsoft.smartyoutubetv2.touch.dialogs;
 +
 +import android.content.res.Configuration;
++import android.graphics.Rect;
 +import android.os.Bundle;
 +import android.view.Gravity;
 +import android.view.LayoutInflater;
@@ -3321,6 +4064,7 @@ index 0000000..a8868ad
 +        mScrim.setOnClickListener(v -> finish());
 +        mBack.setOnClickListener(v -> goBack());
 +        root.findViewById(R.id.touch_dialog_close).setOnClickListener(v -> finish());
++        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
 +        return root;
 +    }
 +
@@ -3373,6 +4117,20 @@ index 0000000..a8868ad
 +        // An overlay is a notification: don't dim and don't cover the video
 +        mScrim.setBackgroundResource(mIsOverlay || mIsTransparent ? android.R.color.transparent : R.color.touch_scrim);
 +        mPanel.setAlpha(mIsTransparent ? 0.85f : 1f);
++    }
++
++    /** A fullscreen window (the video is below) isn't resized by Android when the keyboard appears */
++    private void avoidKeyboard(View root) {
++        Rect visible = new Rect();
++        root.getWindowVisibleDisplayFrame(visible);
++        int[] location = new int[2];
++        root.getLocationOnScreen(location);
++        int covered = location[1] + root.getHeight() - visible.bottom;
++        int padding = covered > 100 * getResources().getDisplayMetrics().density ? covered : 0; // less is a system bar
++
++        if (root.getPaddingBottom() != padding) {
++            root.setPadding(0, 0, 0, padding);
++        }
 +    }
 +
 +    private DialogPage getTop() {
@@ -6827,6 +7585,18 @@ index 0000000..960b138
 +    android:viewportWidth="24" android:viewportHeight="24">
 +    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4.5,10.5 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M15,15 L20,20" />
 +</vector>
+diff --git a/smarttubetouch/src/touch/res/drawable/touch_ic_send.xml b/smarttubetouch/src/touch/res/drawable/touch_ic_send.xml
+new file mode 100644
+index 0000000..db30677
+--- /dev/null
++++ b/smarttubetouch/src/touch/res/drawable/touch_ic_send.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp"
++    android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M3,20 L21,12 L3,4 V10 L14,12 L3,14 Z" />
++</vector>
 diff --git a/smarttubetouch/src/touch/res/drawable/touch_ic_tune.xml b/smarttubetouch/src/touch/res/drawable/touch_ic_tune.xml
 new file mode 100644
 index 0000000..569a0fb
@@ -7554,20 +8324,22 @@ index 0000000..98a6afc
 +</LinearLayout>
 diff --git a/smarttubetouch/src/touch/res/layout/touch_messages.xml b/smarttubetouch/src/touch/res/layout/touch_messages.xml
 new file mode 100644
-index 0000000..59b42a0
+index 0000000..bd6be01
 --- /dev/null
 +++ b/smarttubetouch/src/touch/res/layout/touch_messages.xml
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,80 @@
 +<?xml version="1.0" encoding="utf-8"?>
-+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    xmlns:app="http://schemas.android.com/apk/res-auto"
 +    android:layout_width="match_parent"
-+    android:layout_height="match_parent">
++    android:layout_height="match_parent"
++    android:orientation="vertical">
 +
 +    <com.stfalcon.chatkit.messages.MessagesList
 +        android:id="@+id/touch_messages"
 +        android:layout_width="match_parent"
-+        android:layout_height="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
 +        app:incomingAvatarHeight="30dp"
 +        app:incomingAvatarWidth="30dp"
 +        app:incomingBubblePaddingBottom="4sp"
@@ -7581,7 +8353,61 @@ index 0000000..59b42a0
 +        app:isMessageFocusable="false"
 +        app:showIncomingTime="false"
 +        app:textAutoLink="web" />
-+</FrameLayout>
++
++    <TextView
++        android:id="@+id/touch_messages_hint"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="center"
++        android:padding="8dp"
++        android:text="@string/touch_reply_tip"
++        android:textColor="#99FFFFFF"
++        android:textSize="13sp"
++        android:visibility="gone" />
++
++    <LinearLayout
++        android:id="@+id/touch_reply_bar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="bottom"
++        android:orientation="horizontal"
++        android:paddingStart="8dp"
++        android:paddingTop="6dp"
++        android:paddingBottom="6dp"
++        android:visibility="gone">
++
++        <EditText
++            android:id="@+id/touch_reply_field"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:background="@drawable/touch_field_bg"
++            android:imeOptions="flagNoExtractUi"
++            android:importantForAutofill="no"
++            android:inputType="textCapSentences|textAutoCorrect|textMultiLine"
++            android:maxLines="4"
++            android:minHeight="44dp"
++            android:paddingLeft="16dp"
++            android:paddingTop="10dp"
++            android:paddingRight="16dp"
++            android:paddingBottom="10dp"
++            android:textColor="@color/white"
++            android:textColorHint="#99FFFFFF"
++            android:textSize="16sp" />
++
++        <ImageView
++            android:id="@+id/touch_reply_send"
++            android:layout_width="48dp"
++            android:layout_height="44dp"
++            android:background="?android:attr/selectableItemBackgroundBorderless"
++            android:contentDescription="@string/touch_reply_send"
++            android:paddingLeft="12dp"
++            android:paddingTop="10dp"
++            android:paddingRight="12dp"
++            android:paddingBottom="10dp"
++            android:src="@drawable/touch_ic_send" />
++    </LinearLayout>
++</LinearLayout>
 diff --git a/smarttubetouch/src/touch/res/layout/touch_option.xml b/smarttubetouch/src/touch/res/layout/touch_option.xml
 new file mode 100644
 index 0000000..9d5ce04
@@ -9061,10 +9887,10 @@ HcmV?d00001
 
 diff --git a/smarttubetouch/src/touch/res/values/touch_strings.xml b/smarttubetouch/src/touch/res/values/touch_strings.xml
 new file mode 100644
-index 0000000..ab8a976
+index 0000000..5b6edfa
 --- /dev/null
 +++ b/smarttubetouch/src/touch/res/values/touch_strings.xml
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,42 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string translatable="false" name="app_name">SmartTube Touch</string>
@@ -9098,6 +9924,14 @@ index 0000000..ab8a976
 +    <string name="touch_update_damaged">The downloaded file is damaged. Please try again.</string>
 +    <string name="touch_update_older">This release has a lower internal version than the installed app, so Android can\'t install it over.</string>
 +    <string name="touch_update_other_key">This release is signed with a different key. Uninstall the app first, then install the new version by hand. App settings will be lost unless you back them up.</string>
++    <string name="touch_reply_tip">Tap a comment to reply, hold to like</string>
++    <string name="touch_reply_hint">Reply to %s</string>
++    <string name="touch_reply_send">Send the reply</string>
++    <string name="touch_reply_none">No replies yet</string>
++    <string name="touch_reply_sent">Reply posted</string>
++    <string name="touch_reply_sign_in">Sign in to reply</string>
++    <string name="touch_reply_failed">The reply wasn\'t posted: %s</string>
++    <string name="touch_reply_unsure">No answer from YouTube, so the reply may or may not be posted. Reopen the replies to check before sending it again.</string>
 +</resources>
 diff --git a/smarttubetouch/src/touch/res/values/touch_values.xml b/smarttubetouch/src/touch/res/values/touch_values.xml
 new file mode 100644

@@ -29,7 +29,7 @@ If an upstream change breaks the build, run it by hand with `tested` as the upst
 `<SmartTube version>-touch<N>`, for example `32.99-touch2`: the second touch build on SmartTube 32.99.
 N is counted from the existing releases and starts from 1 again with every new SmartTube version.
 To write notes for a build, add `release-notes/<version>.md` before it runs. Otherwise a short text is generated.
-Builds are published as pre-releases. Clear that mark on GitHub after testing.
+A build starts when `smarttube-touch.patch` changes, so commit the other files first. It is published as a normal release.
 
 ## Build locally
 
