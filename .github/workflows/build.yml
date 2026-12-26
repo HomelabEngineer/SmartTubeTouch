@@ -4,6 +4,7 @@ name: Build SmartTube Touch
 on:
   push:
     branches: [ main, master ]
+    paths: [ 'smarttube-touch.patch', '.github/workflows/build.yml' ]
   schedule:
     - cron: '23 9 * * *' # follow the upstream updates
   workflow_dispatch:
@@ -37,13 +38,18 @@ jobs:
           cd app
           git checkout "$REF"
           git submodule update --init --recursive
-          SHA=$(git rev-parse --short=8 HEAD)
           VERSION=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' smarttubetv/build.gradle | head -1)
-          TAG="v$VERSION-$SHA"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          test -n "$VERSION"
+          # <SmartTube version>-touch<N>: N starts from 1 for every SmartTube version
+          LAST=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' \
+            | awk -v p="v$VERSION-touch" 'index($0, p) == 1 { n = substr($0, length(p) + 1); if (n ~ /^[0-9]+$/ && n + 0 > m) m = n + 0 } END { print m + 0 }')
+          NAME="$VERSION-touch$((LAST + 1))"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          # The nightly run has nothing to do if this upstream commit is already built
-          if [ "${{ github.event_name }}" = "schedule" ] && gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "commit=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Building $NAME"
+          # The nightly run is only for new SmartTube versions
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$LAST" -gt 0 ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -58,6 +64,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Restore signing key
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Add the SIGNING_KEY secret, see README"; exit 1; fi
+          mkdir -p touch/signing
+          echo "$KEY" | base64 -d > touch/signing/personal.keystore
+
       - name: Build
         if: steps.upstream.outputs.skip != 'true'
         working-directory: app
@@ -70,15 +85,26 @@ jobs:
           EOF
           chmod +x gradlew
           ./gradlew :smarttubetouch:assembleTouchRelease \
-            -PtouchVersionCode=${{ github.run_number }} \
-            -PtouchVersionName=${{ steps.upstream.outputs.version }}
+            -PtouchVersionCode=$((GITHUB_RUN_NUMBER + 1)) \
+            -PtouchVersionName=${{ steps.upstream.outputs.name }}
 
       - name: Publish
         if: steps.upstream.outputs.skip != 'true'
         env:
-          TAG: ${{ steps.upstream.outputs.tag }}
+          NAME: ${{ steps.upstream.outputs.name }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          COMMIT: ${{ steps.upstream.outputs.commit }}
         run: |
-          APKS=$(find app/smarttubetouch/build/outputs/apk -name '*.apk' ! -name '*x86*')
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
-          gh release create "$TAG" $APKS -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $TAG" \
-            --notes "Most phones: arm64-v8a. Not sure: universal."
+          NOTES="touch/release-notes/$NAME.md"
+          if [ ! -f "$NOTES" ]; then
+            NOTES=notes.md
+            {
+              echo "Automatic build on top of SmartTube $VERSION (commit $COMMIT)."
+              echo
+              echo "Most phones and tablets need the arm64-v8a APK. Not sure? Take universal."
+              echo
+              echo "SmartTube changes: https://github.com/yuliskov/SmartTube/releases"
+            } > "$NOTES"
+          fi
+          gh release create "v$NAME" $(find app/smarttubetouch/build/outputs/apk -name '*.apk' ! -name '*x86*') \
+            -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $NAME" --notes-file "$NOTES" --prerelease
