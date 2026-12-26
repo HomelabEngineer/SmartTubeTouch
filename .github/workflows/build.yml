@@ -4,7 +4,7 @@ name: Build SmartTube Touch
 on:
   push:
     branches: [ main, master ]
-    paths: [ 'smarttube-touch.patch', '.github/workflows/build.yml' ]
+    paths: [ 'smarttube-touch.patch' ]
   schedule:
     - cron: '23 9 * * *' # follow the upstream updates
   workflow_dispatch:
@@ -107,4 +107,4 @@ jobs:
             } > "$NOTES"
           fi
           gh release create "v$NAME" $(find app/smarttubetouch/build/outputs/apk -name '*.apk' ! -name '*x86*') \
-            -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $NAME" --notes-file "$NOTES" --prerelease
+            -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $NAME" --notes-file "$NOTES" --latest
