@@ -123,10 +123,10 @@ index 29cb963..a24f163 100644
  
 diff --git a/smarttubetouch/build.gradle b/smarttubetouch/build.gradle
 new file mode 100644
-index 0000000..ce4e555
+index 0000000..ec1706b
 --- /dev/null
 +++ b/smarttubetouch/build.gradle
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,141 @@
 +apply from: gradle.ext.sharedModulesConstants
 +apply plugin: 'com.android.application'
 +
@@ -256,6 +256,7 @@ index 0000000..ce4e555
 +    implementation project(':leanback-1.0.0')
 +    implementation project(':common')
 +    implementation project(':sharedutils')
++    implementation project(':appupdatechecker2') // supertype of AppUpdatePresenter
 +    implementation project(':mediaserviceinterfaces')
 +    implementation project(':youtubeapi')
 +    implementation project(':chatkit')
