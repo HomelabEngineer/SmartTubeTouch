@@ -8,6 +8,13 @@ It installs next to the TV version (`app.smarttubetouch`).
 
 Download it from **Releases**. Most devices need `arm64-v8a`; `universal` works on every ARM device.
 
+## Updates
+
+The app checks the releases of this repository, asks for the install permission and installs the newest APK
+of the same type. It finds APKs by the end of the file name (`_arm64-v8a.apk`, `_armeabi-v7a.apk`, `_universal.apk`)
+and compares versions by the release tag, so keep both formats if you publish by hand.
+A fork has to change `REPO` in `TouchRelease.java`.
+
 ## Build with GitHub Actions
 
 1. Put this folder in a GitHub repository, including the hidden `.github` folder.
@@ -63,4 +70,5 @@ the alias `touch` and the password from the workflow.
 
 Everything new is in the `smarttubetouch` module, which compiles the TV module's sources and overrides the screens.
 Changes to the shared code are limited to `MotherActivity` (native density, visible system bars),
+`AppUpdatePresenter` (a hook for the updater),
 `MainApplication` (an overridable method) and `settings.gradle`.

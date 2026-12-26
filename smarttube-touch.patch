@@ -1,3 +1,38 @@
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java
+index 7cf23d1..1cc56de 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/dialogs/AppUpdatePresenter.java
+@@ -26,6 +26,18 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
+     private final AppDialogPresenter mSettingsPresenter;
+     private final String[] mUpdateManifestUrls;
+     private boolean mIsForceCheck;
++    private static Delegate sDelegate;
++
++    /**
++     * Replaces the whole update process. Used by the apps that have own release channel.
++     */
++    public interface Delegate {
++        void start(Context context, boolean isForceCheck, boolean isAutoCheckEnabled);
++    }
++
++    public static void setDelegate(Delegate delegate) {
++        sDelegate = delegate;
++    }
+ 
+     public AppUpdatePresenter(Context context) {
+         super(context);
+@@ -49,6 +61,11 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
+     }
+ 
+     public void start(boolean forceCheck) {
++        if (sDelegate != null) {
++            sDelegate.start(getContext(), forceCheck, mUpdateChecker.isUpdateCheckEnabled());
++            return;
++        }
++
+         mIsForceCheck = forceCheck;
+ 
+         if (forceCheck) {
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/MotherActivity.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/MotherActivity.java
 index db238d5..0f6d589 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/MotherActivity.java
@@ -234,10 +269,10 @@ index 0000000..ce4e555
 +}
 diff --git a/smarttubetouch/src/main/AndroidManifest.xml b/smarttubetouch/src/main/AndroidManifest.xml
 new file mode 100644
-index 0000000..cf8dc87
+index 0000000..6e219fb
 --- /dev/null
 +++ b/smarttubetouch/src/main/AndroidManifest.xml
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,198 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- The package stays the same as in the TV module because the shared code imports its R class.
 +     The installed app is identified by the applicationId (see build.gradle). -->
@@ -257,6 +292,7 @@ index 0000000..cf8dc87
 +
 +    <uses-permission android:name="${applicationId}.ACCESS_VIDEO_DATA" />
 +    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 +    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 +    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 +    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -415,6 +451,16 @@ index 0000000..cf8dc87
 +            android:excludeFromRecents="true"
 +            android:windowSoftInputMode="adjustResize"
 +            android:theme="@style/App.Theme.Leanback.Preferences"/>
++
++        <!-- Own task: the other screens are single instances -->
++        <activity
++            android:name="com.liskovsoft.smartyoutubetv2.touch.update.TouchUpdateActivity"
++            android:exported="false"
++            android:excludeFromRecents="true"
++            android:launchMode="singleTop"
++            android:taskAffinity=""
++            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection|keyboard|keyboardHidden|navigation|uiMode"
++            android:screenOrientation="unspecified"/>
 +
 +        <activity
 +            android:name="com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity"
@@ -1248,10 +1294,10 @@ index 0000000..97c0f52
 +}
 diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/TouchApplication.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/TouchApplication.java
 new file mode 100644
-index 0000000..5d91ea8
+index 0000000..a9e332e
 --- /dev/null
 +++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/TouchApplication.java
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,49 @@
 +package com.liskovsoft.smartyoutubetv2.touch;
 +
 +import com.liskovsoft.smartyoutubetv2.common.app.views.AddDeviceView;
@@ -1268,12 +1314,19 @@ index 0000000..5d91ea8
 +import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 +import com.liskovsoft.smartyoutubetv2.touch.dialogs.TouchDialogActivity;
 +import com.liskovsoft.smartyoutubetv2.touch.player.TouchPlaybackActivity;
++import com.liskovsoft.smartyoutubetv2.touch.update.TouchUpdater;
 +import com.liskovsoft.smartyoutubetv2.tv.ui.main.MainApplication;
 +import com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity;
 +import com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity;
 +
 +/** Swaps the TV screens for the touch ones. The presenters don't notice the difference. */
 +public class TouchApplication extends MainApplication {
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        TouchUpdater.init(this);
++    }
++
 +    @Override
 +    protected void setupViewManager() {
 +        MotherActivity.enableTouchUi(true);
@@ -5768,6 +5821,797 @@ index 0000000..290ed70
 +        }
 +    }
 +}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java
+new file mode 100644
+index 0000000..cc14d98
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java
+@@ -0,0 +1,118 @@
++package com.liskovsoft.smartyoutubetv2.touch.update;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/** A GitHub release with the APK that fits this device. */
++class TouchRelease {
++    static final String REPO = "HomelabEngineer/SmartTubeTouch";
++    static final String API_URL = "https://api.github.com/repos/" + REPO + "/releases?per_page=30";
++    private static final String DOWNLOAD_PREFIX = "https://github.com/" + REPO + "/releases/download/";
++    static final String TYPE_UNIVERSAL = "universal";
++    private static final Pattern VERSION = Pattern.compile("v?(\\d+)\\.(\\d+)(?:-touch(\\d+))?");
++
++    String version; // 33.02-touch2
++    String notes;
++    String url;
++    String sha256; // may be null
++    long size;
++
++    /**
++     * @param type APK type of the installed app: universal, arm64-v8a, armeabi-v7a...
++     * @param abis supported by the device, the best goes first
++     * @return the newest release or null when the installed version is up to date
++     */
++    static TouchRelease findNewer(String json, String installedVersion, String type, String[] abis) throws JSONException {
++        JSONArray releases = new JSONArray(json);
++        TouchRelease result = null;
++
++        for (int i = 0; i < releases.length(); i++) {
++            JSONObject release = releases.getJSONObject(i);
++            String version = release.optString("tag_name");
++
++            // Pre-releases are fine: the workflow publishes every build this way
++            if (release.optBoolean("draft") || compare(version, installedVersion) <= 0
++                    || (result != null && compare(version, result.version) <= 0)) {
++                continue;
++            }
++
++            JSONObject asset = findAsset(release.optJSONArray("assets"), type, abis);
++
++            if (asset == null) {
++                continue; // the upload isn't finished yet
++            }
++
++            result = new TouchRelease();
++            result.version = version.startsWith("v") ? version.substring(1) : version;
++            result.notes = release.isNull("body") ? "" : release.optString("body");
++            result.url = asset.optString("browser_download_url");
++            result.size = asset.optLong("size");
++            String digest = asset.isNull("digest") ? "" : asset.optString("digest");
++            result.sha256 = digest.startsWith("sha256:") ? digest.substring("sha256:".length()) : null;
++        }
++
++        return result;
++    }
++
++    /** The same type as installed, then the universal one, then any that this device can run */
++    private static JSONObject findAsset(JSONArray assets, String type, String[] abis) {
++        JSONObject asset = findAsset(assets, type);
++
++        if (asset == null) {
++            asset = findAsset(assets, TYPE_UNIVERSAL);
++        }
++
++        for (int i = 0; asset == null && i < abis.length; i++) {
++            asset = findAsset(assets, abis[i]);
++        }
++
++        return asset;
++    }
++
++    private static JSONObject findAsset(JSONArray assets, String type) {
++        for (int i = 0; assets != null && i < assets.length(); i++) {
++            JSONObject asset = assets.optJSONObject(i);
++
++            if (asset != null && asset.optString("name").endsWith("_" + type + ".apk")
++                    && asset.optString("browser_download_url").startsWith(DOWNLOAD_PREFIX)
++                    && "uploaded".equals(asset.optString("state", "uploaded"))) {
++                return asset;
++            }
++        }
++
++        return null;
++    }
++
++    /** An unknown format is older than anything. A version without the touch number is touch1. */
++    static int compare(String left, String right) {
++        int[] first = parse(left);
++        int[] second = parse(right);
++
++        for (int i = 0; i < first.length; i++) {
++            if (first[i] != second[i]) {
++                return first[i] < second[i] ? -1 : 1;
++            }
++        }
++
++        return 0;
++    }
++
++    private static int[] parse(String version) {
++        Matcher matcher = VERSION.matcher(version != null ? version : "");
++
++        if (!matcher.matches()) {
++            return new int[] {-1, -1, -1};
++        }
++
++        try {
++            return new int[] {Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)),
++                    matcher.group(3) != null ? Integer.parseInt(matcher.group(3)) : 1};
++        } catch (NumberFormatException e) {
++            return new int[] {-1, -1, -1};
++        }
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdateActivity.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdateActivity.java
+new file mode 100644
+index 0000000..64a8e4a
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdateActivity.java
+@@ -0,0 +1,270 @@
++package com.liskovsoft.smartyoutubetv2.touch.update;
++
++import android.app.Activity;
++import android.content.ActivityNotFoundException;
++import android.content.Intent;
++import android.net.Uri;
++import android.os.Build;
++import android.os.Bundle;
++import android.provider.Settings;
++import android.view.View;
++import android.view.WindowManager;
++import android.widget.ProgressBar;
++import android.widget.TextView;
++
++import com.liskovsoft.sharedutils.helpers.AppInfoHelpers;
++import com.liskovsoft.sharedutils.helpers.Helpers;
++import com.liskovsoft.sharedutils.mylogger.Log;
++import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
++import com.liskovsoft.smartyoutubetv2.touch.update.TouchUpdater.UpdateException;
++import com.liskovsoft.smartyoutubetv2.tv.R;
++
++import org.json.JSONException;
++
++import java.io.File;
++import java.io.IOException;
++
++/** Check - release notes - install permission - download - system installer. */
++public class TouchUpdateActivity extends Activity {
++    private static final String TAG = TouchUpdateActivity.class.getSimpleName();
++    private static final int REQUEST_PERMISSION = 1;
++    private TextView mTitle;
++    private TextView mStatus;
++    private TextView mNotes;
++    private ProgressBar mProgress;
++    private TextView mAction;
++    private TextView mLater;
++    private TouchRelease mRelease;
++    private boolean mIsPermissionRequested;
++    private volatile boolean mIsCancelled;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        int themeResId = MainUIData.instance(this).getColorScheme().browseThemeResId;
++        if (themeResId > 0) {
++            setTheme(themeResId);
++        }
++
++        super.onCreate(savedInstanceState);
++
++        // The TV themes hide the system bars
++        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
++                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
++                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
++                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++        int barColor = getResources().getColor(Helpers.getThemeAttr(this, R.attr.shelfBackground));
++        getWindow().setStatusBarColor(barColor);
++        getWindow().setNavigationBarColor(barColor);
++
++        setContentView(R.layout.touch_update);
++        mTitle = findViewById(R.id.touch_update_title);
++        mStatus = findViewById(R.id.touch_update_status);
++        mNotes = findViewById(R.id.touch_update_notes);
++        mProgress = findViewById(R.id.touch_update_progress);
++        mAction = findViewById(R.id.touch_update_action);
++        mLater = findViewById(R.id.touch_update_later);
++
++        mLater.setOnClickListener(v -> onLater());
++
++        // Killed by the system while the user was granting the permission
++        boolean isResumed = TouchUpdater.isResumeMarkSet(this) && TouchUpdater.canInstall(this);
++        TouchUpdater.setResumeMark(this, false);
++        check(isResumed);
++    }
++
++    private void onLater() {
++        if (mRelease != null) {
++            TouchUpdater.snooze(this, mRelease.version);
++        }
++        finish();
++    }
++
++    @Override
++    public void onBackPressed() {
++        onLater();
++    }
++
++    @Override
++    protected void onDestroy() {
++        super.onDestroy();
++        mIsCancelled = true; // stops the download
++    }
++
++    private void check(boolean isInstallAfter) {
++        mTitle.setText(R.string.check_for_updates);
++        showProgress(getString(R.string.touch_update_checking), -1);
++
++        runInBackground(() -> {
++            TouchRelease release = TouchUpdater.check(this);
++            onUi(() -> {
++                if (release == null) {
++                    mTitle.setText(R.string.app_name);
++                    showResult(getString(R.string.update_not_found) + "\n" + AppInfoHelpers.getAppVersionName(this));
++                    return;
++                }
++
++                mRelease = release;
++                if (isInstallAfter) {
++                    showRelease();
++                    install();
++                } else {
++                    showRelease();
++                }
++            });
++        }, () -> check(isInstallAfter));
++    }
++
++    private void showRelease() {
++        mTitle.setText(getString(R.string.app_name) + " " + mRelease.version);
++        mNotes.setText(cleanMarkdown(mRelease.notes));
++        String installed = getString(R.string.touch_update_installed, AppInfoHelpers.getAppVersionName(this));
++        String size = mRelease.size > 0 ? getString(R.string.touch_update_size, Math.round(mRelease.size / 1_000_000f)) : "";
++        showResult(installed + (size.isEmpty() ? "" : "\n" + size));
++        showAction(R.string.install_update, this::install);
++    }
++
++    /** The notes are Markdown. Drop the marks that look like garbage in a plain text. */
++    private static String cleanMarkdown(String text) {
++        return text.replace("\r", "")
++                .replaceAll("(?m)^#{1,6}\\s*", "")
++                .replaceAll("(?m)^[-*]\\s+", "• ")
++                .replaceAll("\\*\\*|`", "")
++                .replaceAll("\\[([^\\]]+)\\]\\((https?://[^)]+)\\)", "$1")
++                .trim();
++    }
++
++    private void install() {
++        if (TouchUpdater.canInstall(this)) {
++            download();
++            return;
++        }
++
++        // Explain before throwing the user into the system settings
++        showResult(getString(R.string.touch_update_permission));
++        showAction(R.string.touch_update_open_settings, this::requestPermission);
++    }
++
++    private void requestPermission() {
++        if (Build.VERSION.SDK_INT < 26) {
++            return;
++        }
++
++        TouchUpdater.setResumeMark(this, true);
++        mIsPermissionRequested = true;
++
++        try {
++            startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
++                    Uri.parse("package:" + getPackageName())), REQUEST_PERMISSION);
++        } catch (ActivityNotFoundException | SecurityException e) {
++            try { // some tablets have no such page
++                startActivityForResult(new Intent(Settings.ACTION_SECURITY_SETTINGS), REQUEST_PERMISSION);
++            } catch (ActivityNotFoundException | SecurityException e2) {
++                TouchUpdater.setResumeMark(this, false);
++                showResult(getString(R.string.touch_update_no_settings));
++            }
++        }
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++
++        // Not all systems deliver the activity result here
++        if (mIsPermissionRequested && mRelease != null) {
++            mIsPermissionRequested = false;
++            TouchUpdater.setResumeMark(this, false);
++            install(); // asks again if not granted
++        }
++    }
++
++    private void download() {
++        showProgress(getString(R.string.touch_update_downloading, 0), 0);
++
++        runInBackground(() -> {
++            File apk = TouchUpdater.download(this, mRelease, new TouchUpdater.Progress() {
++                @Override
++                public void onProgress(int percents) {
++                    onUi(() -> showProgress(getString(R.string.touch_update_downloading, percents), percents));
++                }
++
++                @Override
++                public boolean isCancelled() {
++                    return mIsCancelled;
++                }
++            });
++
++            if (apk != null) {
++                onUi(() -> openInstaller(apk));
++            }
++        }, this::download);
++    }
++
++    private void openInstaller(File apk) {
++        // Stay below the installer: if the user cancels it, the button opens it again
++        showResult(getString(R.string.touch_update_ready));
++        showAction(R.string.install_update, () -> openInstaller(apk));
++        Helpers.installPackage(this, apk.getAbsolutePath());
++    }
++
++    // UI
++
++    private void showProgress(String status, int percents) {
++        mStatus.setText(status);
++        mProgress.setVisibility(View.VISIBLE);
++        mProgress.setIndeterminate(percents < 0);
++        mProgress.setProgress(Math.max(0, percents));
++        mAction.setVisibility(View.GONE);
++        mLater.setText(android.R.string.cancel);
++    }
++
++    private void showResult(String status) {
++        mStatus.setText(status);
++        mProgress.setVisibility(View.GONE);
++        mAction.setVisibility(View.GONE);
++        mLater.setText(mRelease != null ? R.string.touch_update_later : R.string.touch_close);
++    }
++
++    private void showAction(int titleResId, Runnable onClick) {
++        mAction.setText(titleResId);
++        mAction.setVisibility(View.VISIBLE);
++        mAction.setOnClickListener(v -> onClick.run());
++    }
++
++    // Threading
++
++    private interface Task {
++        void run() throws IOException, JSONException, UpdateException;
++    }
++
++    private void runInBackground(Task task, Runnable onRetry) {
++        new Thread(() -> {
++            String error = null;
++
++            try {
++                task.run();
++            } catch (UpdateException e) {
++                error = getString(e.messageResId);
++            } catch (IOException | JSONException | RuntimeException e) {
++                Log.e(TAG, "Update failed: " + e);
++                error = getString(R.string.update_error) + ": " + e.getMessage();
++            }
++
++            if (error != null) {
++                String message = error;
++                onUi(() -> {
++                    showResult(message);
++                    showAction(R.string.touch_retry, onRetry);
++                });
++            }
++        }, "touch-update").start();
++    }
++
++    private void onUi(Runnable action) {
++        runOnUiThread(() -> {
++            if (!isFinishing() && !isDestroyed()) {
++                action.run();
++            }
++        });
++    }
++}
+diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdater.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdater.java
+new file mode 100644
+index 0000000..0e7d6e4
+--- /dev/null
++++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchUpdater.java
+@@ -0,0 +1,385 @@
++package com.liskovsoft.smartyoutubetv2.touch.update;
++
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++
++import com.liskovsoft.sharedutils.helpers.AppInfoHelpers;
++import com.liskovsoft.sharedutils.mylogger.Log;
++import com.liskovsoft.smartyoutubetv2.common.app.models.errors.ErrorFragmentData;
++import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
++import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter;
++import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
++import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
++import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
++import com.liskovsoft.smartyoutubetv2.tv.R;
++
++import org.json.JSONException;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.Arrays;
++import java.util.Enumeration;
++import java.util.HashSet;
++import java.util.Set;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipFile;
++
++/**
++ * Updates from the GitHub releases. Plugged to all existing entry points: the start of the app,
++ * Settings - About - Check for updates. "Notify about updates" from the same settings is respected.
++ */
++public class TouchUpdater implements AppUpdatePresenter.Delegate {
++    private static final String TAG = TouchUpdater.class.getSimpleName();
++    private static final String PREFS = "touch_updater";
++    private static final String PREF_LAST_CHECK_MS = "last_check_ms";
++    private static final String PREF_SNOOZED_VERSION = "snoozed_version";
++    private static final String PREF_SNOOZED_MS = "snoozed_ms";
++    private static final String PREF_RESUME_MS = "resume_ms";
++    private static final String PREF_IS_DIALOG_SET = "is_dialog_set";
++    private static final long CHECK_INTERVAL_MS = 12 * 60 * 60 * 1_000L; // GitHub allows 60 requests per hour
++    private static final long SNOOZE_MS = 24 * 60 * 60 * 1_000L;
++    private static final long RESUME_TIMEOUT_MS = 10 * 60 * 1_000L;
++    private static final int TIMEOUT_MS = 20_000;
++    private static final Handler sHandler = new Handler(Looper.getMainLooper());
++    private static boolean sIsChecking;
++
++    interface Progress {
++        void onProgress(int percents);
++
++        boolean isCancelled();
++    }
++
++    /** The message is ready to be shown */
++    static class UpdateException extends Exception {
++        final int messageResId;
++
++        UpdateException(int messageResId) {
++            this.messageResId = messageResId;
++        }
++    }
++
++    public static void init(Context context) {
++        AppUpdatePresenter.setDelegate(new TouchUpdater());
++
++        // The notification of the TV version is a sidebar item. It's hidden inside the drawer on phones.
++        SharedPreferences prefs = getPrefs(context);
++        if (!prefs.getBoolean(PREF_IS_DIALOG_SET, false)) {
++            prefs.edit().putBoolean(PREF_IS_DIALOG_SET, true).apply();
++            GeneralData.instance(context).setOldUpdateNotificationsEnabled(true);
++        }
++    }
++
++    @Override
++    public void start(Context context, boolean isForceCheck, boolean isAutoCheckEnabled) {
++        if (isForceCheck) {
++            openScreen(context);
++            return;
++        }
++
++        // Android may kill the app when the install permission is granted. Continue from the same place.
++        long resumeMs = getPrefs(context).getLong(PREF_RESUME_MS, 0);
++        if (resumeMs != 0) {
++            boolean isActual = Math.abs(System.currentTimeMillis() - resumeMs) < RESUME_TIMEOUT_MS;
++            if (isActual && canInstall(context)) {
++                openScreen(context); // the screen clears the mark
++                return;
++            }
++            setResumeMark(context, false);
++        }
++
++        if (isAutoCheckEnabled) {
++            autoCheck(context.getApplicationContext());
++        }
++    }
++
++    private static void autoCheck(Context context) {
++        long sinceLastMs = System.currentTimeMillis() - getPrefs(context).getLong(PREF_LAST_CHECK_MS, 0);
++
++        if (sIsChecking || (sinceLastMs >= 0 && sinceLastMs < CHECK_INTERVAL_MS)) {
++            return;
++        }
++
++        sIsChecking = true;
++
++        new Thread(() -> {
++            TouchRelease release = null;
++            try {
++                release = check(context);
++            } catch (IOException | JSONException | RuntimeException e) {
++                Log.e(TAG, "Auto check failed: " + e.getMessage()); // try again on the next start
++            }
++            TouchRelease result = release;
++            sHandler.post(() -> {
++                sIsChecking = false;
++                if (result != null && !isSnoozed(context, result.version)) {
++                    notifyUser(context, result);
++                }
++            });
++        }, "touch-update-check").start();
++    }
++
++    private static void notifyUser(Context context, TouchRelease release) {
++        if (!GeneralData.instance(context).isOldUpdateNotificationsEnabled()) {
++            pinSection(context, release);
++        } else if (Utils.isAppInForegroundFixed() && !ViewManager.instance(context).isPlayerInForeground()) {
++            openScreen(context);
++        } else {
++            // Don't interrupt the video. Ask on the next start.
++            getPrefs(context).edit().remove(PREF_LAST_CHECK_MS).apply();
++        }
++    }
++
++    private static void pinSection(Context context, TouchRelease release) {
++        BrowsePresenter.instance(context).pinItem(context.getString(R.string.update_found), R.drawable.action_info, new ErrorFragmentData() {
++            @Override
++            public void onAction() {
++                openScreen(context);
++            }
++
++            @Override
++            public String getMessage() {
++                return context.getString(R.string.app_name) + " " + release.version + "\n\n" + release.notes;
++            }
++
++            @Override
++            public String getActionText() {
++                return context.getString(R.string.install_update);
++            }
++        });
++    }
++
++    private static void openScreen(Context context) {
++        Intent intent = new Intent(context, TouchUpdateActivity.class);
++        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        context.startActivity(intent);
++    }
++
++    // State
++
++    private static SharedPreferences getPrefs(Context context) {
++        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++
++    static void snooze(Context context, String version) {
++        getPrefs(context).edit().putString(PREF_SNOOZED_VERSION, version)
++                .putLong(PREF_SNOOZED_MS, System.currentTimeMillis()).apply();
++    }
++
++    private static boolean isSnoozed(Context context, String version) {
++        SharedPreferences prefs = getPrefs(context);
++        return version.equals(prefs.getString(PREF_SNOOZED_VERSION, null))
++                && Math.abs(System.currentTimeMillis() - prefs.getLong(PREF_SNOOZED_MS, 0)) < SNOOZE_MS;
++    }
++
++    /** Must survive the kill, so commit instead of apply */
++    static void setResumeMark(Context context, boolean isSet) {
++        SharedPreferences.Editor editor = getPrefs(context).edit();
++        if (isSet) {
++            editor.putLong(PREF_RESUME_MS, System.currentTimeMillis());
++        } else {
++            editor.remove(PREF_RESUME_MS);
++        }
++        editor.commit();
++    }
++
++    static boolean isResumeMarkSet(Context context) {
++        return getPrefs(context).contains(PREF_RESUME_MS);
++    }
++
++    static boolean canInstall(Context context) {
++        // Older systems have a global switch and ask by themselves
++        return Build.VERSION.SDK_INT < 26 || context.getPackageManager().canRequestPackageInstalls();
++    }
++
++    // Work. Background thread only.
++
++    /** @return null when there is nothing newer */
++    static TouchRelease check(Context context) throws IOException, JSONException {
++        HttpURLConnection connection = connect(TouchRelease.API_URL);
++
++        try (InputStream input = connection.getInputStream()) {
++            ByteArrayOutputStream output = new ByteArrayOutputStream();
++            byte[] buffer = new byte[16 * 1024];
++            int length;
++            while ((length = input.read(buffer)) != -1) {
++                output.write(buffer, 0, length);
++            }
++
++            TouchRelease release = TouchRelease.findNewer(output.toString("UTF-8"),
++                    AppInfoHelpers.getAppVersionName(context), getInstalledType(context), Build.SUPPORTED_ABIS);
++            getPrefs(context).edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply();
++
++            if (release == null) {
++                delete(getApkFile(context)); // already installed
++            }
++
++            return release;
++        } finally {
++            connection.disconnect();
++        }
++    }
++
++    private static HttpURLConnection connect(String url) throws IOException {
++        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
++        connection.setConnectTimeout(TIMEOUT_MS);
++        connection.setReadTimeout(TIMEOUT_MS);
++        connection.setUseCaches(false);
++        connection.setRequestProperty("User-Agent", "SmartTubeTouch"); // required by the GitHub API
++
++        if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
++            int code = connection.getResponseCode();
++            connection.disconnect();
++            throw new IOException("HTTP " + code);
++        }
++
++        return connection;
++    }
++
++    /** Each APK type carries different native libraries. A single folder means a single architecture. */
++    static String getInstalledType(Context context) {
++        Set<String> abis = new HashSet<>();
++
++        try (ZipFile apk = new ZipFile(context.getApplicationInfo().sourceDir)) {
++            Enumeration<? extends ZipEntry> entries = apk.entries();
++            while (entries.hasMoreElements()) {
++                String[] parts = entries.nextElement().getName().split("/");
++                if (parts.length == 3 && "lib".equals(parts[0])) {
++                    abis.add(parts[1]);
++                }
++            }
++        } catch (IOException e) {
++            Log.e(TAG, "Can't read own apk: " + e.getMessage());
++        }
++
++        return abis.size() == 1 ? abis.iterator().next() : TouchRelease.TYPE_UNIVERSAL;
++    }
++
++    private static File getApkFile(Context context) {
++        // The installer before Android 7 can't read internal files of other apps
++        File external = Build.VERSION.SDK_INT < 24 ? context.getExternalCacheDir() : null;
++        return new File(external != null ? external : context.getCacheDir(), "touch_update.apk");
++    }
++
++    private static void delete(File file) {
++        if (file.exists() && !file.delete()) {
++            Log.e(TAG, "Can't delete " + file);
++        }
++    }
++
++    /** @return verified apk or null if cancelled */
++    static File download(Context context, TouchRelease release, Progress progress) throws IOException, UpdateException {
++        File apk = getApkFile(context);
++
++        if (release.sha256 != null && apk.length() == release.size && release.sha256.equalsIgnoreCase(hash(apk))) {
++            verify(context, apk);
++            return apk; // downloaded earlier
++        }
++
++        delete(apk);
++        File temp = new File(apk.getPath() + ".part");
++        HttpURLConnection connection = connect(release.url);
++
++        try {
++            long done = 0;
++
++            try (InputStream input = connection.getInputStream(); OutputStream output = new FileOutputStream(temp)) {
++                byte[] buffer = new byte[64 * 1024];
++                int length;
++                int lastPercents = -1;
++
++                while ((length = input.read(buffer)) != -1) {
++                    if (progress.isCancelled()) {
++                        return null;
++                    }
++                    output.write(buffer, 0, length);
++                    done += length;
++                    int percents = release.size > 0 ? (int) Math.min(100, done * 100 / release.size) : 0;
++                    if (percents != lastPercents) {
++                        lastPercents = percents;
++                        progress.onProgress(percents);
++                    }
++                }
++            }
++
++            if ((release.size > 0 && done != release.size)
++                    || (release.sha256 != null && !release.sha256.equalsIgnoreCase(hash(temp)))) {
++                throw new UpdateException(R.string.touch_update_damaged);
++            }
++
++            verify(context, temp);
++
++            if (!temp.renameTo(apk)) {
++                throw new IOException("Can't save " + apk);
++            }
++
++            return apk;
++        } finally {
++            connection.disconnect();
++            delete(temp);
++        }
++    }
++
++    private static String hash(File file) throws IOException {
++        try (InputStream input = new FileInputStream(file)) {
++            MessageDigest digest = MessageDigest.getInstance("SHA-256");
++            byte[] buffer = new byte[64 * 1024];
++            int length;
++            while ((length = input.read(buffer)) != -1) {
++                digest.update(buffer, 0, length);
++            }
++            StringBuilder result = new StringBuilder();
++            for (byte item : digest.digest()) {
++                result.append(Character.forDigit((item >> 4) & 0xF, 16)).append(Character.forDigit(item & 0xF, 16));
++            }
++            return result.toString();
++        } catch (NoSuchAlgorithmException e) {
++            throw new IOException(e);
++        }
++    }
++
++    /** The system does the same checks, but reports only "App not installed" */
++    @SuppressWarnings("deprecation")
++    private static void verify(Context context, File apk) throws UpdateException {
++        PackageManager manager = context.getPackageManager();
++        PackageInfo update = manager.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
++
++        if (update == null || !context.getPackageName().equals(update.packageName)) {
++            throw new UpdateException(R.string.touch_update_damaged);
++        }
++
++        try {
++            PackageInfo current = manager.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
++
++            if (update.versionCode < current.versionCode) {
++                throw new UpdateException(R.string.touch_update_older);
++            }
++
++            Signature[] updateKeys = update.signatures;
++            Signature[] currentKeys = current.signatures;
++
++            // Some systems don't return signatures of files. Leave it to the installer then.
++            if (updateKeys != null && updateKeys.length > 0 && currentKeys != null && currentKeys.length > 0
++                    && !new HashSet<>(Arrays.asList(updateKeys)).equals(new HashSet<>(Arrays.asList(currentKeys)))) {
++                throw new UpdateException(R.string.touch_update_other_key);
++            }
++        } catch (PackageManager.NameNotFoundException e) {
++            Log.e(TAG, "Can't find own package"); // impossible
++        }
++    }
++}
 diff --git a/smarttubetouch/src/touch/res/drawable/touch_dot.xml b/smarttubetouch/src/touch/res/drawable/touch_dot.xml
 new file mode 100644
 index 0000000..009498a
@@ -7555,6 +8399,107 @@ index 0000000..3de925e
 +            />
 +    </LinearLayout>
 +</ScrollView>
+diff --git a/smarttubetouch/src/touch/res/layout/touch_update.xml b/smarttubetouch/src/touch/res/layout/touch_update.xml
+new file mode 100644
+index 0000000..48203ad
+--- /dev/null
++++ b/smarttubetouch/src/touch/res/layout/touch_update.xml
+@@ -0,0 +1,95 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="?attr/shelfBackground"
++    android:fitsSystemWindows="true"
++    android:gravity="center_horizontal"
++    android:orientation="vertical">
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical"
++            android:padding="24dp">
++
++            <TextView
++                android:id="@+id/touch_update_title"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:textColor="@color/white"
++                android:textSize="24sp" />
++
++            <TextView
++                android:id="@+id/touch_update_status"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:alpha="0.75"
++                android:textColor="@color/white"
++                android:textSize="15sp" />
++
++            <ProgressBar
++                android:id="@+id/touch_update_progress"
++                style="?android:attr/progressBarStyleHorizontal"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="12dp"
++                android:max="100" />
++
++            <TextView
++                android:id="@+id/touch_update_notes"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="20dp"
++                android:textIsSelectable="true"
++                android:textColor="@color/white"
++                android:textSize="15sp" />
++        </LinearLayout>
++    </ScrollView>
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="center"
++        android:orientation="horizontal"
++        android:padding="8dp">
++
++        <TextView
++            android:id="@+id/touch_update_later"
++            android:layout_width="wrap_content"
++            android:layout_height="48dp"
++            android:layout_margin="6dp"
++            android:background="?attr/brandColor"
++            android:foreground="?android:attr/selectableItemBackground"
++            android:gravity="center"
++            android:minWidth="120dp"
++            android:paddingLeft="20dp"
++            android:paddingRight="20dp"
++            android:text="@string/touch_update_later"
++            android:textColor="@color/white"
++            android:textSize="16sp"
++            />
++
++        <TextView
++            android:id="@+id/touch_update_action"
++            android:layout_width="wrap_content"
++            android:layout_height="48dp"
++            android:layout_margin="6dp"
++            android:background="?attr/brandColor"
++            android:foreground="?android:attr/selectableItemBackground"
++            android:gravity="center"
++            android:minWidth="120dp"
++            android:paddingLeft="20dp"
++            android:paddingRight="20dp"
++            android:text="@string/install_update"
++            android:textColor="@color/white"
++            android:textSize="16sp"
++            android:visibility="gone" />
++    </LinearLayout>
++</LinearLayout>
 diff --git a/smarttubetouch/src/touch/res/layout/touch_video_row.xml b/smarttubetouch/src/touch/res/layout/touch_video_row.xml
 new file mode 100644
 index 0000000..d1df19f
@@ -8115,10 +9060,10 @@ HcmV?d00001
 
 diff --git a/smarttubetouch/src/touch/res/values/touch_strings.xml b/smarttubetouch/src/touch/res/values/touch_strings.xml
 new file mode 100644
-index 0000000..d95f5ab
+index 0000000..ab8a976
 --- /dev/null
 +++ b/smarttubetouch/src/touch/res/values/touch_strings.xml
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,34 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string translatable="false" name="app_name">SmartTube Touch</string>
@@ -8138,6 +9083,20 @@ index 0000000..d95f5ab
 +    <string name="touch_code_copied">Code copied</string>
 +    <string name="touch_signin_open">Copy code and open browser</string>
 +    <string name="touch_signin_description">Open %s, enter this code and confirm the access. Then return here and press Done.</string>
++    <string translatable="false" name="releases_url">https://github.com/HomelabEngineer/SmartTubeTouch/releases</string>
++    <string translatable="false" name="sources_url">https://github.com/HomelabEngineer/SmartTubeTouch</string>
++    <string name="touch_update_checking">Checking for updates…</string>
++    <string name="touch_update_installed">Installed: %s</string>
++    <string name="touch_update_size">Download size: %d MB</string>
++    <string name="touch_update_later">Later</string>
++    <string name="touch_update_permission">To install updates, Android needs your permission.\n\nOn the next screen turn on \"Allow from this source\" for SmartTube Touch, then come back.</string>
++    <string name="touch_update_open_settings">Open settings</string>
++    <string name="touch_update_no_settings">This device has no settings page for this permission. Download the APK from GitHub in a browser.</string>
++    <string name="touch_update_downloading">Downloading… %d%%</string>
++    <string name="touch_update_ready">Downloaded and verified. Confirm the installation in the system window.</string>
++    <string name="touch_update_damaged">The downloaded file is damaged. Please try again.</string>
++    <string name="touch_update_older">This release has a lower internal version than the installed app, so Android can\'t install it over.</string>
++    <string name="touch_update_other_key">This release is signed with a different key. Uninstall the app first, then install the new version by hand. App settings will be lost unless you back them up.</string>
 +</resources>
 diff --git a/smarttubetouch/src/touch/res/values/touch_values.xml b/smarttubetouch/src/touch/res/values/touch_values.xml
 new file mode 100644
