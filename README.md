@@ -6,12 +6,23 @@ It installs next to the TV version (`app.smarttubetouch`).
 
 ## Get the APK
 
-1. Create an empty GitHub repository and upload everything from this folder, including the hidden `.github` folder.
-2. Open **Actions**, enable workflows if asked, and run **Build SmartTube Touch**.
-3. Download the APK from **Releases** on your phone. Most devices need `arm64-v8a`.
+Download it from **Releases**. Most devices need `arm64-v8a`; `universal` works on every ARM device.
 
-The workflow also runs daily and publishes a new APK when SmartTube has changed.
+## Build with GitHub Actions
+
+1. Put this folder in a GitHub repository, including the hidden `.github` folder.
+2. Add your signing key as a repository secret, see [Signing](#signing).
+3. Open **Actions** and run **Build SmartTube Touch**.
+
+The workflow also checks daily and builds when SmartTube has a new version.
 If an upstream change breaks the build, run it by hand with `tested` as the upstream ref.
+
+## Version numbers
+
+`<SmartTube version>-touch<N>`, for example `32.99-touch2`: the second touch build on SmartTube 32.99.
+N is counted from the existing releases and starts from 1 again with every new SmartTube version.
+To write notes for a build, add `release-notes/<version>.md` before it runs. Otherwise a short text is generated.
+Builds are published as pre-releases. Clear that mark on GitHub after testing.
 
 ## Build locally
 
@@ -40,8 +51,13 @@ Requires JDK 17 and the Android SDK.
 
 ## Signing
 
-`signing/personal.keystore` is a throwaway key, so that updates install over each other. Its password is in the workflow.
-Keep the repository private or replace the key before you share the APK with others.
+Never commit the keystore. The workflow reads it from the `SIGNING_KEY` repository secret:
+
+    base64 -w0 personal.keystore
+
+Paste the output in **Settings > Secrets and variables > Actions**. All builds must use the same key,
+otherwise Android refuses to update the app. A new key can be made with `keytool -genkeypair` using
+the alias `touch` and the password from the workflow.
 
 ## Code
 
