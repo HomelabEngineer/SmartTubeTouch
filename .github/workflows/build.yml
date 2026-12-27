@@ -1,17 +1,17 @@
 name: Build SmartTube Touch
 
-# Takes the current SmartTube source, adds the touch app on top of it and publishes the APK as a release.
+# Takes the source of the latest stable SmartTube release (not a beta), adds the touch app on top of it and publishes the APK as a release.
 on:
   push:
     branches: [ main, master ]
     paths: [ 'smarttube-touch.patch' ]
   schedule:
-    - cron: '23 9 * * *' # follow the upstream updates
+    - cron: '23 9 * * *' # follow the stable releases of SmartTube
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: 'SmartTube branch, tag or commit ("tested" - the commit from tested-upstream-commit.txt)'
-        default: 'master'
+        description: '"stable", "tested" (the commit from tested-upstream-commit.txt), or a SmartTube tag, branch or commit. Anything but a stable version is published as a pre-release.'
+        default: 'stable'
 
 permissions:
   contents: write
@@ -31,8 +31,16 @@ jobs:
       - name: Get SmartTube
         id: upstream
         env:
-          REF: ${{ inputs.upstream_ref || 'master' }}
+          REF: ${{ inputs.upstream_ref || 'stable' }}
+        shell: bash # with pipefail
         run: |
+          # SmartTube marks the stable versions with "s": 32.99s is stable, 32.99 is a beta.
+          # GitHub's own "latest" can't be used, there are releases without an app (notification3).
+          gh api repos/yuliskov/SmartTube/releases --paginate \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^[0-9]+([.][0-9]+)+s$"))' \
+            | sort -V > stable.txt
+          test -s stable.txt
+          if [ "$REF" = "stable" ]; then REF=$(tail -1 stable.txt); fi
           if [ "$REF" = "tested" ]; then REF=$(cat touch/tested-upstream-commit.txt); fi
           git clone https://github.com/yuliskov/SmartTube.git app
           cd app
@@ -40,18 +48,37 @@ jobs:
           git submodule update --init --recursive
           VERSION=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' smarttubetv/build.gradle | head -1)
           test -n "$VERSION"
+          STABLE=false
+          for TAG in $(git tag --points-at HEAD); do
+            if grep -qxF "$TAG" ../stable.txt; then STABLE=true; VERSION=${TAG%s}; fi
+          done
           # <SmartTube version>-touch<N>: N starts from 1 for every SmartTube version
-          LAST=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' \
-            | awk -v p="v$VERSION-touch" 'index($0, p) == 1 { n = substr($0, length(p) + 1); if (n ~ /^[0-9]+$/ && n + 0 > m) m = n + 0 } END { print m + 0 }')
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | [.tag_name, .prerelease] | @tsv' > ../ours.tsv
+          LAST=$(cut -f1 ../ours.tsv | awk -v p="v$VERSION-touch" 'index($0, p) == 1 { n = substr($0, length(p) + 1); if (n ~ /^[0-9]+$/ && n + 0 > m) m = n + 0 } END { print m + 0 }')
           NAME="$VERSION-touch$((LAST + 1))"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Building $NAME"
-          # The nightly run is only for new SmartTube versions
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$LAST" -gt 0 ]; then
+          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+          echo "Building $NAME (stable: $STABLE)"
+          # The nightly run is only for new SmartTube versions. An earlier build of its beta doesn't count.
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] \
+            && awk -F'\t' -v p="v$VERSION-touch" 'index($1, p) == 1 && $2 == "false" { found = 1 } END { exit !found }' ../ours.tsv; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # The app doesn't offer pre-releases as updates
+      - name: Mark the builds of SmartTube betas as pre-releases
+        shell: bash
+        run: |
+          awk -F'\t' '$2 == "false" { print $1 }' ours.tsv | while read -r TAG; do
+            VERSION=${TAG#v}
+            VERSION=${VERSION%-touch*}
+            if [ "$VERSION" != "${TAG#v}" ] && ! grep -qxF "${VERSION}s" stable.txt; then
+              echo "$TAG is based on a beta"
+              gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --latest=false < /dev/null
+            fi
+          done
 
       - name: Add the touch app
         if: steps.upstream.outputs.skip != 'true'
@@ -94,6 +121,7 @@ jobs:
           NAME: ${{ steps.upstream.outputs.name }}
           VERSION: ${{ steps.upstream.outputs.version }}
           COMMIT: ${{ steps.upstream.outputs.commit }}
+          STABLE: ${{ steps.upstream.outputs.stable }}
         run: |
           NOTES="touch/release-notes/$NAME.md"
           if [ ! -f "$NOTES" ]; then
@@ -106,5 +134,6 @@ jobs:
               echo "SmartTube changes: https://github.com/yuliskov/SmartTube/releases"
             } > "$NOTES"
           fi
+          if [ "$STABLE" = "true" ]; then KIND=--latest; else KIND=--prerelease; fi
           gh release create "v$NAME" $(find app/smarttubetouch/build/outputs/apk -name '*.apk' ! -name '*x86*') \
-            -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $NAME" --notes-file "$NOTES" --latest
+            -R "$GITHUB_REPOSITORY" --title "SmartTube Touch $NAME" --notes-file "$NOTES" "$KIND"
