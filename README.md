@@ -12,7 +12,7 @@ Download it from **Releases**. Most devices need `arm64-v8a`; `universal` works 
 
 The app checks the releases of this repository, asks for the install permission and installs the newest APK
 of the same type. It finds APKs by the end of the file name (`_arm64-v8a.apk`, `_armeabi-v7a.apk`, `_universal.apk`)
-and compares versions by the release tag, so keep both formats if you publish by hand.
+and compares versions by the release tag, ignoring pre-releases, so keep both formats if you publish by hand.
 A fork has to change `REPO` in `TouchRelease.java`.
 
 ## Comments
@@ -27,7 +27,9 @@ and is sent to `www.youtube.com` only.
 2. Add your signing key as a repository secret, see [Signing](#signing).
 3. Open **Actions** and run **Build SmartTube Touch**.
 
-The workflow also checks daily and builds when SmartTube has a new version.
+The workflow also checks daily and builds when SmartTube has a new **stable** version. SmartTube tags those with an `s`
+(`32.99s`); its betas (`33.05`) are skipped. To build a beta, run the workflow by hand with its tag as the upstream ref:
+it's published as a pre-release, which the app doesn't offer as an update.
 If an upstream change breaks the build, run it by hand with `tested` as the upstream ref.
 
 ## Version numbers
@@ -35,7 +37,7 @@ If an upstream change breaks the build, run it by hand with `tested` as the upst
 `<SmartTube version>-touch<N>`, for example `32.99-touch2`: the second touch build on SmartTube 32.99.
 N is counted from the existing releases and starts from 1 again with every new SmartTube version.
 To write notes for a build, add `release-notes/<version>.md` before it runs. Otherwise a short text is generated.
-A build starts when `smarttube-touch.patch` changes, so commit the other files first. It is published as a normal release.
+A build starts when `smarttube-touch.patch` changes, so commit the other files first. Builds on a stable SmartTube are published as normal releases.
 
 ## Build locally
 
