@@ -7933,7 +7933,7 @@ index 0000000..290ed70
 +}
 diff --git a/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java
 new file mode 100644
-index 0000000..cc14d98
+index 0000000..2d95422
 --- /dev/null
 +++ b/smarttubetouch/src/touch/java/com/liskovsoft/smartyoutubetv2/touch/update/TouchRelease.java
 @@ -0,0 +1,118 @@
@@ -7973,8 +7973,8 @@ index 0000000..cc14d98
 +            JSONObject release = releases.getJSONObject(i);
 +            String version = release.optString("tag_name");
 +
-+            // Pre-releases are fine: the workflow publishes every build this way
-+            if (release.optBoolean("draft") || compare(version, installedVersion) <= 0
++            // Pre-releases are the builds on top of the SmartTube betas
++            if (release.optBoolean("draft") || release.optBoolean("prerelease") || compare(version, installedVersion) <= 0
 +                    || (result != null && compare(version, result.version) <= 0)) {
 +                continue;
 +            }
