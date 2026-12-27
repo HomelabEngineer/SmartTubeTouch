@@ -15,6 +15,12 @@ of the same type. It finds APKs by the end of the file name (`_arm64-v8a.apk`, `
 and compares versions by the release tag, so keep both formats if you publish by hand.
 A fork has to change `REPO` in `TouchRelease.java`.
 
+## Comments
+
+YouTube doesn't reliably let the TV sign-in write comments, so writing, replying, editing and deleting use a separate
+YouTube web sign-in, made on Google's page inside the app. The session is kept in the app's private no-backup storage
+and is sent to `www.youtube.com` only.
+
 ## Build with GitHub Actions
 
 1. Put this folder in a GitHub repository, including the hidden `.github` folder.
