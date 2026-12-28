@@ -64,6 +64,32 @@ Requires JDK 17 and the Android SDK.
 | Portrait | swipe up / down on the video | fullscreen / close (PIP if enabled) |
 | Player buttons | long press | extra options, same as on the TV |
 
+## Windows and Linux
+
+SmartTube Desktop is in the `desktop` folder: a new app with SmartTube's TV layout for a gamepad, keyboard or mouse.
+Its YouTube code is taken from the APK of the latest **stable** SmartTube release, so it follows SmartTube's fixes. The video is played by mpv.
+If SmartTube's own links don't play, the video is opened with yt-dlp.
+
+Download it from **Releases**, the ones named SmartTube Desktop. Settings and the account are kept in `%APPDATA%\SmartTubeDesktop`
+or `~/.config/SmartTubeDesktop`, with logs in `app.log` and `mpv.log`.
+
+| Gamepad | Keyboard | Action |
+| --- | --- | --- |
+| D-pad, left stick | Arrows | move, seek on the time bar |
+| A (Cross) | Enter | open, pause |
+| B (Circle) | Esc | back |
+| X (Square) | F1, Ctrl+F | search (deletes a letter on the search page) |
+| Y (Triangle) | Tab, Menu, right click | video menu, quality in the player |
+| LB / RB | Media keys | seek 10 seconds |
+| LT / RT | Media keys | previous / next video |
+| Start | Play/Pause | pause |
+| View (Share) | F11 | full screen or window |
+
+**Build SmartTube Desktop** in Actions runs when `desktop` changes and daily for new stable SmartTube versions. It needs no secrets.
+Versions are `<SmartTube version>-desktop<N>`. They don't take the "Latest" label, which belongs to the phone app.
+The app looks for updates by the end of the file name (`_windows-setup.exe`, `_linux-x86_64.AppImage`); a fork has to change `REPO` in `Updater.java`.
+Included software and its licences: `desktop/THIRD-PARTY.md`.
+
 ## Signing
 
 Never commit the keystore. The workflow reads it from the `SIGNING_KEY` repository secret:
