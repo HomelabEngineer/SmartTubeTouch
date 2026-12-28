@@ -1,0 +1,161 @@
+name: Build SmartTube Desktop
+
+# Takes SmartTube's YouTube code from the latest stable SmartTube release (not a beta) and builds the Windows and Linux app with it.
+on:
+  push:
+    branches: [ main, master ]
+    paths: [ 'desktop/**' ]
+  schedule:
+    - cron: '53 9 * * *' # follow the stable releases of SmartTube
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: desktop
+
+defaults:
+  run:
+    shell: bash # with pipefail, Git Bash on Windows
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  jars:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      version: ${{ steps.version.outputs.version }}
+      skip: ${{ steps.version.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the stable SmartTube
+        id: version
+        run: |
+          # SmartTube marks the stable versions with "s": 32.99s is stable, 32.99 is a beta.
+          TAG=$(gh api repos/yuliskov/SmartTube/releases --paginate \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^[0-9]+([.][0-9]+)+s$"))' | sort -V | tail -1)
+          test -n "$TAG"
+          VERSION=${TAG%s}
+          # <SmartTube version>-desktop<N>: N starts from 1 for every SmartTube version
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > ours.txt
+          LAST=$(awk -v p="v$VERSION-desktop" 'index($0, p) == 1 { n = substr($0, length(p) + 1); if (n ~ /^[0-9]+$/ && n + 0 > m) m = n + 0 } END { print m + 0 }' ours.txt)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION-desktop$((LAST + 1))" >> "$GITHUB_OUTPUT"
+          echo "Building $VERSION-desktop$((LAST + 1))"
+          # The daily run is only for new SmartTube versions
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$LAST" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.skip != 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y enjarify libsmali-java libguava-java libasm-java
+          mkdir apk
+          gh release download "${{ steps.version.outputs.tag }}" -R yuliskov/SmartTube -D apk -p '*_universal.apk'
+          bash desktop/build-jars.sh "$(ls apk/*.apk | head -1)" jars
+
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.skip != 'true'
+        with:
+          name: jars
+          path: jars
+          if-no-files-found: error
+
+  package:
+    needs: jars
+    if: needs.jars.outputs.skip != 'true'
+    strategy:
+      matrix:
+        include:
+          - { os: windows, runner: windows-latest }
+          - { os: linux, runner: ubuntu-latest }
+    runs-on: ${{ matrix.runner }}
+    env:
+      NAME: ${{ needs.jars.outputs.name }}
+      SELF_TEST: -Dsmarttube.selftest=true
+    steps:
+      - run: git config --global core.autocrlf false # the scripts need their line ends
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jars
+          path: jars
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Tools
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            choco install innosetup -y --no-progress
+          else
+            sudo apt-get update
+            sudo apt-get install -y xvfb desktop-file-utils libsdl2-2.0-0
+          fi
+
+      - name: Package
+        run: bash desktop/package.sh ${{ matrix.os }} "$NAME" jars out
+
+      - name: Does it start?
+        timeout-minutes: 10
+        run: |
+          export JAVA_TOOL_OPTIONS="$SELF_TEST"
+          if [ "$RUNNER_OS" = Windows ]; then
+            "./out/app/SmartTube Desktop.exe" > self-test.txt 2>&1 || true
+          else
+            APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./out/*.AppImage > self-test.txt 2>&1 || true
+          fi
+          cat self-test.txt
+          test "$(grep -c '^ok ' self-test.txt)" -eq 6
+
+      - run: rm -rf out/app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: out
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [ jars, package ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      NAME: ${{ needs.jars.outputs.name }}
+      VERSION: ${{ needs.jars.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: out
+      - name: Publish
+        run: |
+          if [ -f "release-notes/$NAME.md" ]; then
+            cat "release-notes/$NAME.md" > notes.md
+          else
+            {
+              echo "Automatic build with the YouTube code of SmartTube $VERSION."
+              echo
+              echo "- Windows: \`_windows-setup.exe\`, or \`_windows-portable.zip\` to run it without installing"
+              echo "- Linux: \`_linux-x86_64.AppImage\`. Make it executable, then open it."
+              echo
+              echo "SmartTube changes: https://github.com/yuliskov/SmartTube/releases"
+            } > notes.md
+          fi
+          { echo; echo "Included: $(cat out/tools-*.txt | sort -u | paste -sd ',' | sed 's/,/, /g')"; } >> notes.md
+          # "Latest" stays with the phone app
+          gh release create "v$NAME" out/SmartTubeDesktop_* --target "$GITHUB_SHA" --title "SmartTube Desktop $NAME" --notes-file notes.md --latest=false
