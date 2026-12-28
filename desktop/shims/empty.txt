@@ -1,0 +1,81 @@
+# Android classes whose name is all that SmartTube's code needs here. build-jars.sh makes a file of each line. package : class
+android.app : public class Activity extends android.content.Context {}
+android.bluetooth : public class BluetoothAdapter { public static BluetoothAdapter getDefaultAdapter() { return null; } public String getName() { return null; } }
+android.content : public class ActivityNotFoundException extends RuntimeException {}
+android.content : public class ComponentName {}
+android.content : public class ContentResolver {}
+android.content : public class ContextWrapper extends Context { public ContextWrapper(Context c) {} }
+android.content : public class Intent {}
+android.content.pm : public class ActivityInfo {}
+android.content.pm : public class ProviderInfo {}
+android.content.pm : public class ResolveInfo {}
+android.content.res : public class TypedArray {}
+android.graphics : public class Canvas {}
+android.graphics : public class Color {}
+android.graphics : public class Point {}
+android.graphics : public class Rect {}
+android.graphics : public class RectF {}
+android.graphics : public class Typeface {}
+android.graphics.drawable : public class Drawable {}
+android.hardware.display : public class DisplayManager {}
+android.hardware.usb : public class UsbDevice {}
+android.hardware.usb : public class UsbManager {}
+android.icu.util : public class ULocale {}
+android.media : public class AudioManager {}
+android.net.ssl : public class SSLSockets {}
+android.os : public interface IBinder {}
+android.os : public class PowerManager { public interface OnThermalStatusChangedListener { void onThermalStatusChanged(int s); } }
+android.text : public class Spannable {}
+android.text : public class SpannableString {}
+android.text : public class Spanned {}
+android.text : public class SpannedString {}
+android.text : public class TextDirectionHeuristic {}
+android.text : public class TextDirectionHeuristics {}
+android.text : public class TextPaint {}
+android.text.method : public class LinkMovementMethod {}
+android.text.method : public class MovementMethod {}
+android.text.style : public class BackgroundColorSpan {}
+android.text.style : public class ForegroundColorSpan {}
+android.text.style : public interface LineBackgroundSpan {}
+android.text.style : public class MetricAffectingSpan {}
+android.text.style : public class RelativeSizeSpan {}
+android.text.style : public class ReplacementSpan {}
+android.text.style : public class StrikethroughSpan {}
+android.text.style : public class StyleSpan {}
+android.text.style : public class SubscriptSpan {}
+android.text.style : public class SuperscriptSpan {}
+android.text.style : public class URLSpan {}
+android.text.style : public class UnderlineSpan {}
+android.util : public class AttributeSet {}
+android.util : public class TypedValue { public int resourceId; public static float applyDimension(int unit, float v, DisplayMetrics m) { return v; } }
+android.util : public class Xml {}
+android.view : public class Display {}
+android.view : public class DisplayCutout {}
+android.view : public class KeyEvent {}
+android.view : public class LayoutInflater {}
+android.view : public class ViewGroup extends android.view.View {}
+android.view : public interface ViewParent {}
+android.view : public class Window {}
+android.view : public class WindowInsetsController {}
+android.view.accessibility : public class AccessibilityNodeInfo {}
+android.view.inputmethod : public class InputMethodManager {}
+android.webkit : public class ConsoleMessage {}
+android.webkit : public class CookieManager {}
+android.webkit : public class JavascriptInterface {}
+android.webkit : public class RenderProcessGoneDetail {}
+android.webkit : public interface ValueCallback {}
+android.webkit : public class WebChromeClient {}
+android.webkit : public class WebSettings {}
+android.webkit : public class WebView extends android.view.ViewGroup {}
+android.webkit : public class WebViewClient {}
+android.widget : public class CheckedTextView extends TextView {}
+android.widget : public class EditText extends TextView {}
+android.widget : public class TextView extends android.view.View {}
+androidx.preference : public class DropDownPreference {}
+androidx.preference : public class Preference {}
+androidx.preference : public class PreferenceDataStore {}
+androidx.preference : public class PreferenceInflater {}
+androidx.preference : public class PreferenceScreen {}
+androidx.preference : public class TwoStatePreference {}
+androidx.webkit : public class WebSettingsCompat {}
+androidx.webkit : public class WebViewFeature {}
