@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SmartTube Desktop
+Comment=SmartTube for the desktop (unofficial)
+Exec=AppRun
+Icon=smarttube-desktop
+Categories=AudioVideo;Video;Player;
+StartupWMClass=smarttube-desktop
