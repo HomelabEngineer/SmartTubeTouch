@@ -1,8 +1,10 @@
 # SmartTube Touch
 
-An unofficial phone and tablet version of [SmartTube](https://github.com/yuliskov/SmartTube) by yuliskov (MIT license).
-The playback engine, settings, color schemes and icons are SmartTube's own. The TV screens are replaced with touch ones.
-It installs next to the TV version (`app.smarttubetouch`).
+Unofficial versions of [SmartTube](https://github.com/yuliskov/SmartTube) by yuliskov (MIT license) for phones, tablets, Windows and Linux.
+
+- **Android phones and tablets:** The playback engine, settings, color schemes and icons are SmartTube's own. The TV screens are replaced with touch ones.
+- **Windows and Linux:** A new desktop app with SmartTube's TV layout for gamepad, keyboard and mouse. It uses SmartTube's own YouTube code, and mpv plays the video.
+- 
 
 ## Get the APK
 
