@@ -77,7 +77,7 @@ final class Yt {
             try {
                 VideoInfo info = VideoInfoService.instance().getVideoInfo(client, videoId, null);
                 MediaItemFormatInfo result = info != null ? YouTubeMediaItemFormatInfo.from(info) : null;
-                if (result != null && !result.isUnplayable() && (result.isLive() && result.containsHlsUrl() || hasLinks(result))) {
+                if (result != null && !result.isUnplayable() && (result.isLive() || hasLinks(result))) {
                     return result;
                 }
             } catch (RuntimeException e) {
