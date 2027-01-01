@@ -164,7 +164,6 @@ final class PlayerScreen extends Screen {
             app.mpv.send("loadfile", "https://www.youtube.com/watch?v=" + mItem.getVideoId());
             mStats = isLive ? "Live" : "yt-dlp";
         } else {
-            app.mpv.set("ytdl", false);
             if (mInfo.getClientInfo() != null) {
                 app.mpv.set("user-agent", mInfo.getClientInfo().getUserAgent());
             }
