@@ -150,10 +150,11 @@ final class PlayerScreen extends Screen {
         app.mpv.set("speed", mSpeed);
         app.mpv.set("force-media-title", String.valueOf(mItem.getTitle()));
         app.mpv.set("start", mPosition > 1 ? String.valueOf((long) mPosition) : "none");
-        boolean isLive = mInfo != null && mInfo.isLive() && mInfo.containsHlsUrl();
+        boolean isLive = mInfo != null && mInfo.isLive();
         MediaFormat video = mInfo != null ? Streams.pickVideo(mInfo.getAdaptiveFormats(), mHeight, Settings.hdr()) : null;
         MediaFormat audio = mInfo != null ? Streams.pickAudio(mInfo.getAdaptiveFormats()) : null;
-        mIsYtDlp = !isLive && (video == null || audio == null);
+        // The plain links of a livestream end after a few seconds and its HLS link takes long to start
+        mIsYtDlp = isLive || video == null || audio == null;
 
         if (mIsYtDlp) {
             app.mpv.set("ytdl", true);
@@ -161,14 +162,13 @@ final class PlayerScreen extends Screen {
             app.mpv.set("ytdl-raw-options", Map.of("write-subs", "", "sub-langs", "all,-live_chat"));
             app.mpv.set("sid", "no");
             app.mpv.send("loadfile", "https://www.youtube.com/watch?v=" + mItem.getVideoId());
-            mStats = "yt-dlp";
+            mStats = isLive ? "Live" : "yt-dlp";
         } else {
-            app.mpv.set("ytdl", false);
             if (mInfo.getClientInfo() != null) {
                 app.mpv.set("user-agent", mInfo.getClientInfo().getUserAgent());
             }
-            app.mpv.send("loadfile", isLive ? mInfo.getHlsManifestUrl() : Streams.join(video.getUrl(), audio.getUrl()));
-            mStats = isLive ? "Live" : Streams.height(video) + "p" + (Streams.number(video.getFps()) > 30 ? Streams.number(video.getFps()) : "") + (Streams.isHdr(video) ? " HDR" : "");
+            app.mpv.send("loadfile", Streams.join(video.getUrl(), audio.getUrl()));
+            mStats = Streams.height(video) + "p" + (Streams.number(video.getFps()) > 30 ? Streams.number(video.getFps()) : "") + (Streams.isHdr(video) ? " HDR" : "");
         }
         app.redraw();
     }

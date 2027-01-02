@@ -73,11 +73,11 @@ final class Yt {
      * @return null if there is nothing that mpv can play
      */
     static MediaItemFormatInfo formats(String videoId) {
-        for (AppClient client : new AppClient[] {AppClient.ANDROID_VR, AppClient.VISIONOS}) {
+        for (AppClient client : new AppClient[] {AppClient.TV_DOWNGRADED, AppClient.VISIONOS}) {
             try {
                 VideoInfo info = VideoInfoService.instance().getVideoInfo(client, videoId, null);
                 MediaItemFormatInfo result = info != null ? YouTubeMediaItemFormatInfo.from(info) : null;
-                if (result != null && !result.isUnplayable() && (result.isLive() && result.containsHlsUrl() || hasLinks(result))) {
+                if (result != null && !result.isUnplayable() && (result.isLive() || hasLinks(result))) {
                     return result;
                 }
             } catch (RuntimeException e) {
